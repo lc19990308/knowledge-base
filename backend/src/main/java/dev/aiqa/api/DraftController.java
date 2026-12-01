@@ -25,16 +25,19 @@ public class DraftController {
   private final DraftService drafts;
   private final DraftRepository draftRepository;
   private final dev.aiqa.document.DocumentRepository documentRepository;
+  private final dev.aiqa.space.SpaceService spaces;
 
   public DraftController(
       CurrentUser current,
       DraftService drafts,
       DraftRepository draftRepository,
-      dev.aiqa.document.DocumentRepository documentRepository) {
+      dev.aiqa.document.DocumentRepository documentRepository,
+      dev.aiqa.space.SpaceService spaces) {
     this.current = current;
     this.drafts = drafts;
     this.draftRepository = draftRepository;
     this.documentRepository = documentRepository;
+    this.spaces = spaces;
   }
 
   public record EntryInput(
@@ -106,6 +109,8 @@ public class DraftController {
       @RequestHeader(value = "If-Match", required = false) String ifMatch,
       @RequestBody DraftInput input) {
     AppUser user = current.require();
+    // 先判权限再判 If-Match：无权写的人不应通过 428 得知草稿存在及版本口径。
+    spaces.requireMaintain(Http.pathUuid(spaceId, "spaceId"), user.id());
     long expected = Http.requireIfMatch(ifMatch);
     List<DraftRepository.Entry> entries =
         input.entries().stream()

@@ -1,0 +1,439 @@
+{
+  "runId": "af2873",
+  "baseURL": "http://localhost:5173",
+  "spaces": {
+    "normal": {
+      "spaceId": "1786e400-1e92-4640-b2c9-532e07b5861c",
+      "name": "差旅报销政策 af2873",
+      "epoch": 0,
+      "currentPublicationId": null,
+      "canRead": true,
+      "canMaintain": true,
+      "documentCount": 0,
+      "searchableCount": 0,
+      "updatedAt": "2026-11-30T08:45:18.686851Z",
+      "department": "财务运营部",
+      "id": "1786e400-1e92-4640-b2c9-532e07b5861c",
+      "publication": {
+        "requestId": "9b3d3d41-2314-4765-b1f9-4abea047cd7b",
+        "publicationId": "1dfe108b-92a1-4328-ac1e-07ea98143e32",
+        "submittedBy": "9abc87da-037a-4e8b-89fc-4f3397e04c40"
+      }
+    },
+    "restricted": {
+      "spaceId": "768a5c33-abb8-40ac-a405-01d737614832",
+      "name": "海外驻点例外 af2873",
+      "epoch": 0,
+      "currentPublicationId": null,
+      "canRead": true,
+      "canMaintain": true,
+      "documentCount": 0,
+      "searchableCount": 0,
+      "updatedAt": "2026-11-30T08:45:18.706758Z",
+      "department": "项目财务组",
+      "id": "768a5c33-abb8-40ac-a405-01d737614832",
+      "publication": {
+        "requestId": "15025dc4-c041-493c-a13f-9d3d2e250a43",
+        "publicationId": "55a0e764-7e3c-4535-8b06-2c6149c15543",
+        "submittedBy": "4cabe69f-3176-4037-8194-7309014078e9"
+      }
+    },
+    "archived": {
+      "spaceId": "639e752c-5af4-4f44-95a9-8159fde42fef",
+      "name": "差旅历史归档 af2873",
+      "epoch": 0,
+      "currentPublicationId": null,
+      "canRead": true,
+      "canMaintain": true,
+      "documentCount": 0,
+      "searchableCount": 0,
+      "updatedAt": "2026-11-30T08:45:18.717922Z",
+      "department": "财务运营部",
+      "id": "639e752c-5af4-4f44-95a9-8159fde42fef",
+      "publication": {
+        "requestId": "fcc30cdf-6e07-49df-bc5b-29157a1060df",
+        "publicationId": "47fb44ea-2c53-4d2c-bc7f-3455ddeb7f59",
+        "submittedBy": "4cabe69f-3176-4037-8194-7309014078e9"
+      }
+    },
+    "revoke": {
+      "spaceId": "540753eb-e09a-4990-acd2-f45baf5a7135",
+      "name": "例外审批口径 af2873",
+      "epoch": 0,
+      "currentPublicationId": null,
+      "canRead": true,
+      "canMaintain": true,
+      "documentCount": 0,
+      "searchableCount": 0,
+      "updatedAt": "2026-11-30T08:45:18.732122Z",
+      "department": "财务运营部",
+      "id": "540753eb-e09a-4990-acd2-f45baf5a7135",
+      "publication": {
+        "requestId": "aa99c1fb-5041-4379-8426-7ad79d7e9869",
+        "publicationId": "39a0b4de-6134-42f0-8c24-25c99816f03c",
+        "submittedBy": "4cabe69f-3176-4037-8194-7309014078e9"
+      }
+    },
+    "withdraw": {
+      "spaceId": "e265e49a-3f65-4351-a607-df5f0353e46a",
+      "name": "驻点交通补贴 af2873",
+      "epoch": 0,
+      "currentPublicationId": null,
+      "canRead": true,
+      "canMaintain": true,
+      "documentCount": 0,
+      "searchableCount": 0,
+      "updatedAt": "2026-11-30T08:45:18.746075Z",
+      "department": "项目财务组",
+      "id": "e265e49a-3f65-4351-a607-df5f0353e46a",
+      "publication": {
+        "requestId": "781797d9-d9ac-4417-a72d-0c20c57832d2",
+        "publicationId": "613140e7-03aa-481d-af10-4dae549c33d0",
+        "submittedBy": "4cabe69f-3176-4037-8194-7309014078e9"
+      }
+    },
+    "unpublished": {
+      "spaceId": "86d73c56-6093-49b6-93a8-f7e1cbbe7ae3",
+      "name": "未发布验证 af2873",
+      "epoch": 0,
+      "currentPublicationId": null,
+      "canRead": true,
+      "canMaintain": true,
+      "documentCount": 0,
+      "searchableCount": 0,
+      "updatedAt": "2026-11-30T08:45:18.754969Z",
+      "department": "财务运营部",
+      "id": "86d73c56-6093-49b6-93a8-f7e1cbbe7ae3"
+    },
+    "boundaries": {
+      "spaceId": "a80060e5-a5d3-4302-a80b-0c04c4bfdd76",
+      "name": "导入边界 af2873",
+      "epoch": 0,
+      "currentPublicationId": null,
+      "canRead": true,
+      "canMaintain": true,
+      "documentCount": 0,
+      "searchableCount": 0,
+      "updatedAt": "2026-11-30T08:45:18.764678Z",
+      "department": "财务运营部",
+      "id": "a80060e5-a5d3-4302-a80b-0c04c4bfdd76"
+    }
+  },
+  "docs": {
+    "normal": [
+      {
+        "name": "FIN-TR-017_差旅报销办法_v2.1.md",
+        "status": "READY",
+        "documentVersionId": "d0a91c8e-f8a9-4665-aa6a-62f5e1e0c75d",
+        "sizeBytes": 943,
+        "mediaType": "text/markdown",
+        "versionNumber": 1,
+        "sha256": "130f14c2daa40b935c6c2ebce0617a336765bd0aed112b656913727b44391072",
+        "policyState": "EFFECTIVE",
+        "effectiveFrom": "2025-01-01",
+        "effectiveUntil": null
+      },
+      {
+        "name": "FIN-TR-022_差旅住宿标准_v1.2.md",
+        "status": "READY",
+        "documentVersionId": "1925d03d-eee4-4747-b983-2a54674c6294",
+        "sizeBytes": 709,
+        "mediaType": "text/markdown",
+        "versionNumber": 1,
+        "sha256": "660f4f397bb4e14d64edd2830909ba613d4273247d9082dd12cac64354c2f8c9",
+        "policyState": "EFFECTIVE",
+        "effectiveFrom": "2025-01-01",
+        "effectiveUntil": null
+      },
+      {
+        "name": "FIN-TR-031_差旅补贴试行口径_v0.9.md",
+        "status": "READY",
+        "documentVersionId": "f191c15e-280e-435c-acd3-08073eb4c863",
+        "sizeBytes": 408,
+        "mediaType": "text/markdown",
+        "versionNumber": 1,
+        "sha256": "63896f5d87a24b9542517bdcb46cde02a954e33ae92fe75e1b6782e840baab2c",
+        "policyState": "UNKNOWN",
+        "effectiveFrom": null,
+        "effectiveUntil": null
+      },
+      {
+        "name": "FIN-FMT-101_境内差旅行前指引_v1.0.pdf",
+        "status": "READY",
+        "documentVersionId": "8bd1cf4b-2ebf-45be-90d0-61bd253ac668",
+        "sizeBytes": 36499,
+        "mediaType": "application/pdf",
+        "versionNumber": 1,
+        "sha256": "b5824646a0d8211b66a4231af5510b78dd6cefe045e751c0caa9869e05f64e03",
+        "policyState": "EFFECTIVE",
+        "effectiveFrom": "2025-01-01",
+        "effectiveUntil": null
+      },
+      {
+        "name": "FIN-FMT-102_差旅例外审批清单_v1.0.docx",
+        "status": "READY",
+        "documentVersionId": "ecf177f0-077b-45f2-b71c-fea3b47e8a50",
+        "sizeBytes": 38328,
+        "mediaType": "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
+        "versionNumber": 1,
+        "sha256": "f53452345ef85017c56fc631ea94ff98d083fd94200186e2849fa7ec52997617",
+        "policyState": "EFFECTIVE",
+        "effectiveFrom": "2025-01-01",
+        "effectiveUntil": null
+      },
+      {
+        "name": "FIN-FMT-103_住宿预算台账_v1.0.xlsx",
+        "status": "READY",
+        "documentVersionId": "c01e2fc2-8138-4e49-a58f-2eb92c337f3e",
+        "sizeBytes": 7755,
+        "mediaType": "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+        "versionNumber": 1,
+        "sha256": "5459508aaef56b852a4b346280acd9f7ae5b5a9af6f982ebe294418326e8b52b",
+        "policyState": "EFFECTIVE",
+        "effectiveFrom": "2025-01-01",
+        "effectiveUntil": null
+      },
+      {
+        "name": "FIN-FMT-104_差旅预订与变更培训_v1.0.pptx",
+        "status": "READY",
+        "documentVersionId": "80944f7c-228b-4a20-ba5c-d12a6ce7ac42",
+        "sizeBytes": 32097,
+        "mediaType": "application/vnd.openxmlformats-officedocument.presentationml.presentation",
+        "versionNumber": 1,
+        "sha256": "d620d1cb74f9092550519158ef210b3f71f9db8419ad65d69a657e20220f45a0",
+        "policyState": "EFFECTIVE",
+        "effectiveFrom": "2025-01-01",
+        "effectiveUntil": null
+      },
+      {
+        "name": "FIN-FMT-105_差旅结算提醒_v1.0.txt",
+        "status": "READY",
+        "documentVersionId": "0e4671d9-79f5-40d0-9590-820244ee5335",
+        "sizeBytes": 785,
+        "mediaType": "text/plain",
+        "versionNumber": 1,
+        "sha256": "d7f394b424586160152bda8bd451352e76339eed4c3cad15e23126fbaa84849d",
+        "policyState": "EFFECTIVE",
+        "effectiveFrom": "2025-01-01",
+        "effectiveUntil": null
+      }
+    ],
+    "restricted": [
+      {
+        "name": "FIN-SP-006_海外驻点例外_v1.0.md",
+        "status": "READY",
+        "documentVersionId": "5528fb40-877d-4068-a2d0-bd835903997f",
+        "sizeBytes": 475,
+        "mediaType": "text/markdown",
+        "versionNumber": 1,
+        "sha256": "e34a5ef8e076d3b101d9ce27b92c3d062a2809314aa114fc488a8e4c9629bafd",
+        "policyState": "EFFECTIVE",
+        "effectiveFrom": "2025-01-01",
+        "effectiveUntil": null
+      }
+    ],
+    "archived": [
+      {
+        "name": "FIN-TR-017_差旅报销办法_v1.4.md",
+        "status": "READY",
+        "documentVersionId": "20b01d04-7924-4e39-99b9-8bd3ecfae5f9",
+        "sizeBytes": 539,
+        "mediaType": "text/markdown",
+        "versionNumber": 1,
+        "sha256": "7f5df4182432a97b1d5a36b73a7c3975f127012e1fb1561fcf419c62b2f40fce",
+        "policyState": "EXPIRED",
+        "effectiveFrom": "2023-01-01",
+        "effectiveUntil": "2024-12-31"
+      }
+    ],
+    "revoke": [
+      {
+        "name": "FIN-TR-041_差旅例外审批口径_v1.0.md",
+        "status": "READY",
+        "documentVersionId": "89a164fe-f9b3-4a6f-8af8-3369e11f36e1",
+        "sizeBytes": 392,
+        "mediaType": "text/markdown",
+        "versionNumber": 1,
+        "sha256": "8ee0b768b943d4f983be01957fd1a877de9f11af96ea2efdf58fe07bdabe6e8f",
+        "policyState": "EFFECTIVE",
+        "effectiveFrom": "2025-01-01",
+        "effectiveUntil": null
+      }
+    ],
+    "withdraw": [
+      {
+        "name": "FIN-TR-052_驻点交通补贴口径_v1.0.md",
+        "status": "READY",
+        "documentVersionId": "fbbfc15c-9944-402a-86df-8db4a3469dd0",
+        "sizeBytes": 354,
+        "mediaType": "text/markdown",
+        "versionNumber": 1,
+        "sha256": "d1f77b981609a853dd2674f5158dbdddf8ca25191b34972a3998f705c4b1e33d",
+        "policyState": "EFFECTIVE",
+        "effectiveFrom": "2025-01-01",
+        "effectiveUntil": null
+      }
+    ],
+    "unpublished": [
+      {
+        "name": "FIN-TR-061_未发布草稿口径_v0.1.md",
+        "status": "READY",
+        "documentVersionId": "2bb13c52-aae9-41ca-9f6a-17637e86a383",
+        "sizeBytes": 194,
+        "mediaType": "text/markdown",
+        "versionNumber": 1,
+        "sha256": "e9b87c1dd7e64712a128741aa1f2bcfeef6d250f234572e066cebd4441d42417",
+        "policyState": "EFFECTIVE",
+        "effectiveFrom": "2026-03-01",
+        "effectiveUntil": null
+      }
+    ]
+  },
+  "assistants": {
+    "travel": {
+      "assistantId": "364dc3d0-f976-4201-a4e7-8ce726a4e1e2",
+      "name": "差旅政策助手 af2873",
+      "bindings": [
+        {
+          "spaceId": "639e752c-5af4-4f44-95a9-8159fde42fef",
+          "role": "RETRIEVAL",
+          "spaceName": "差旅历史归档 af2873"
+        },
+        {
+          "spaceId": "1786e400-1e92-4640-b2c9-532e07b5861c",
+          "role": "RETRIEVAL",
+          "spaceName": "差旅报销政策 af2873"
+        }
+      ],
+      "templateId": null,
+      "template": null,
+      "enabled": true
+    },
+    "station": {
+      "assistantId": "33384334-b736-4394-993e-e01561370ff2",
+      "name": "驻点例外助手 af2873",
+      "bindings": [
+        {
+          "spaceId": "1786e400-1e92-4640-b2c9-532e07b5861c",
+          "role": "RETRIEVAL",
+          "spaceName": "差旅报销政策 af2873"
+        },
+        {
+          "spaceId": "768a5c33-abb8-40ac-a405-01d737614832",
+          "role": "RETRIEVAL",
+          "spaceName": "海外驻点例外 af2873"
+        }
+      ],
+      "templateId": null,
+      "template": null,
+      "enabled": true
+    },
+    "revoke": {
+      "assistantId": "a85a4763-2e09-4f13-8fd2-a9b0f4fad3ea",
+      "name": "例外审批助手 af2873",
+      "bindings": [
+        {
+          "spaceId": "540753eb-e09a-4990-acd2-f45baf5a7135",
+          "role": "RETRIEVAL",
+          "spaceName": "例外审批口径 af2873"
+        }
+      ],
+      "templateId": null,
+      "template": null,
+      "enabled": true
+    },
+    "withdraw": {
+      "assistantId": "7967890b-3b15-4f93-b7ac-5d393aea9294",
+      "name": "驻点补贴助手 af2873",
+      "bindings": [
+        {
+          "spaceId": "e265e49a-3f65-4351-a607-df5f0353e46a",
+          "role": "RETRIEVAL",
+          "spaceName": "驻点交通补贴 af2873"
+        }
+      ],
+      "templateId": null,
+      "template": null,
+      "enabled": true
+    }
+  },
+  "published": {
+    "normal": {
+      "requestId": "9b3d3d41-2314-4765-b1f9-4abea047cd7b",
+      "publicationId": "1dfe108b-92a1-4328-ac1e-07ea98143e32",
+      "submittedBy": "9abc87da-037a-4e8b-89fc-4f3397e04c40"
+    },
+    "restricted": {
+      "requestId": "15025dc4-c041-493c-a13f-9d3d2e250a43",
+      "publicationId": "55a0e764-7e3c-4535-8b06-2c6149c15543",
+      "submittedBy": "4cabe69f-3176-4037-8194-7309014078e9"
+    },
+    "archived": {
+      "requestId": "fcc30cdf-6e07-49df-bc5b-29157a1060df",
+      "publicationId": "47fb44ea-2c53-4d2c-bc7f-3455ddeb7f59",
+      "submittedBy": "4cabe69f-3176-4037-8194-7309014078e9"
+    },
+    "revoke": {
+      "requestId": "aa99c1fb-5041-4379-8426-7ad79d7e9869",
+      "publicationId": "39a0b4de-6134-42f0-8c24-25c99816f03c",
+      "submittedBy": "4cabe69f-3176-4037-8194-7309014078e9"
+    },
+    "withdraw": {
+      "requestId": "781797d9-d9ac-4417-a72d-0c20c57832d2",
+      "publicationId": "613140e7-03aa-481d-af10-4dae549c33d0",
+      "submittedBy": "4cabe69f-3176-4037-8194-7309014078e9"
+    }
+  },
+  "users": {
+    "admin": {
+      "userId": "4cabe69f-3176-4037-8194-7309014078e9",
+      "displayName": "系统管理员",
+      "roles": [
+        "SYSTEM_ADMIN",
+        "USER"
+      ]
+    },
+    "maint": {
+      "userId": "9abc87da-037a-4e8b-89fc-4f3397e04c40",
+      "displayName": "资料维护员 af2873",
+      "roles": [
+        "USER"
+      ]
+    },
+    "readerA": {
+      "userId": "0a8cc3a0-b571-4899-ad87-7c5dbeb7c6e6",
+      "displayName": "授权读者甲 af2873",
+      "roles": [
+        "USER"
+      ]
+    },
+    "readerB": {
+      "userId": "243f61ae-9ec9-46d1-a9aa-8765ebdb706b",
+      "displayName": "授权读者乙 af2873",
+      "roles": [
+        "USER"
+      ]
+    },
+    "outsider": {
+      "userId": "891067b9-c08a-40d9-858c-2f784ce7470f",
+      "displayName": "范围外读者 af2873",
+      "roles": [
+        "USER"
+      ]
+    },
+    "temp": {
+      "userId": "ccb6324b-37fc-4f67-befd-722493b80119",
+      "displayName": "临时账号 af2873",
+      "roles": [
+        "USER"
+      ]
+    },
+    "creator": {
+      "userId": "56aa3a28-50fb-4059-ab52-06a7d8448793",
+      "displayName": "建空间授权用户 af2873",
+      "roles": [
+        "USER"
+      ]
+    }
+  }
+}

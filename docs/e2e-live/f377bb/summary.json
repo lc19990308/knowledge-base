@@ -1,0 +1,55 @@
+{
+  "runId": "f377bb",
+  "baseURL": "http://localhost:5173",
+  "startedAt": "2026-11-30T10:23:07.207Z",
+  "finishedAt": "2026-11-30T10:26:43.850Z",
+  "durationMs": 216643,
+  "total": 153,
+  "passed": 151,
+  "warned": 1,
+  "failed": 1,
+  "interrupted": null,
+  "failures": [
+    {
+      "id": "CTX-01",
+      "title": "多轮会话可连续追问，但跨轮记忆不存在（只带当前问题与证据）",
+      "error": "三轮提问都应落在同一会话里\n\n4 !== 3\n"
+    }
+  ],
+  "warnings": [
+    {
+      "id": "QA-03",
+      "title": "跨文档组合题：同时给出 15 个工作日与 460 元，各带依据",
+      "error": "组合题应包含报销时限：暂时无法确认回答依据，请稍后重试。"
+    }
+  ],
+  "seed": {
+    "spaces": [
+      "normal",
+      "restricted",
+      "archived",
+      "revoke",
+      "withdraw",
+      "unpublished",
+      "boundaries",
+      "versioned",
+      "created"
+    ],
+    "documents": 13,
+    "assistants": [
+      "travel",
+      "station",
+      "revoke",
+      "withdraw"
+    ],
+    "users": [
+      "admin",
+      "maint",
+      "readerA",
+      "readerB",
+      "outsider",
+      "temp",
+      "creator"
+    ]
+  }
+}

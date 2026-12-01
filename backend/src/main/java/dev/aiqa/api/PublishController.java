@@ -30,15 +30,18 @@ public class PublishController {
   private final DraftService drafts;
   private final dev.aiqa.common.RateLimiter limiter;
   private final dev.aiqa.document.DocumentRepository documents;
+  private final dev.aiqa.space.SpaceService spaces;
 
   public PublishController(CurrentUser current, PublishService publishes, DraftService drafts,
       dev.aiqa.common.RateLimiter limiter,
-      dev.aiqa.document.DocumentRepository documents) {
+      dev.aiqa.document.DocumentRepository documents,
+      dev.aiqa.space.SpaceService spaces) {
     this.current = current;
     this.publishes = publishes;
     this.drafts = drafts;
     this.limiter = limiter;
     this.documents = documents;
+    this.spaces = spaces;
   }
 
   public record SubmitInput(String reason) {}
@@ -86,13 +89,16 @@ public class PublishController {
       @RequestHeader(value = "Idempotency-Key", required = false) String idempotencyKey,
       @RequestBody(required = false) SubmitInput input) {
     AppUser user = current.require();
+    UUID space = Http.pathUuid(spaceId, "spaceId");
+    // 先判维护权限：无权提审的人不应通过 400/428 得知草稿版本与幂等要求。
+    spaces.requireMaintain(space, user.id());
     if (idempotencyKey == null || idempotencyKey.isBlank()) {
       throw new ApiException(dev.aiqa.common.ErrorCode.IDEMPOTENCY_KEY_REQUIRED, HttpStatus.BAD_REQUEST);
     }
     limiter.checkWrites(user.id());
     long expected = Http.requireIfMatch(ifMatch);
     PublishRepository.Request request =
-        publishes.submit(user, Http.pathUuid(spaceId, "spaceId"), expected,
+        publishes.submit(user, space, expected,
             input == null || input.reason() == null || input.reason().isBlank() ? "提交发布审核" : input.reason(),
             idempotencyKey);
     return ResponseEntity.status(HttpStatus.CREATED)

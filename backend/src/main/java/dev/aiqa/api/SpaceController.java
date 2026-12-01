@@ -58,6 +58,14 @@ public class SpaceController {
       boolean canMaintain, long documentCount, long searchableCount, String updatedAt,
       String department) {}
 
+  /** 只读文档清单条目：名称、格式、大小、版本与政策有效性，够表格直接渲染。 */
+  public record DocumentItem(
+      UUID documentVersionId, String name, String status, String policyState,
+      String effectiveFrom, String effectiveUntil, int versionNumber, long sizeBytes,
+      String mediaType) {}
+
+  public record DocumentList(List<DocumentItem> items, int total) {}
+
   public record MemberInput(Boolean canRead, Boolean canMaintain) {}
 
   public record MemberView(UUID userId, String displayName, boolean canRead, boolean canMaintain) {}
@@ -142,6 +150,33 @@ public class SpaceController {
   public SpaceView get(@PathVariable String spaceId) {
     AppUser user = current.require();
     return view(spaces.requireVisible(user, Http.pathUuid(spaceId, "spaceId")));
+  }
+
+  /**
+   * 只读文档清单：知识库「文档列表」抽屉给只读成员用，与预览/下载同一授权口径。
+   * 普通成员未发布或已撤回返回 404；系统管理员在未发布空间得到空清单。
+   */
+  @GetMapping("/spaces/{spaceId}/documents")
+  public DocumentList listDocuments(@PathVariable String spaceId) {
+    AppUser user = current.require();
+    UUID id = Http.pathUuid(spaceId, "spaceId");
+    SpaceRepository.SpaceRow space = spaces.requireDocumentsVisible(user, id);
+    if (space.currentPublicationId() == null) {
+      return new DocumentList(List.of(), 0);
+    }
+    UUID snapshot = publishes.snapshotOfPublication(space.currentPublicationId()).orElse(null);
+    if (snapshot == null) {
+      return new DocumentList(List.of(), 0);
+    }
+    List<DocumentItem> items =
+        publishes.publishedDocuments(id, snapshot).stream()
+            .map(row -> new DocumentItem(
+                row.documentVersionId(), row.name(), row.parseState(), row.policyState(),
+                row.effectiveFrom() == null ? null : row.effectiveFrom().toString(),
+                row.effectiveUntil() == null ? null : row.effectiveUntil().toString(),
+                row.versionNumber(), row.sizeBytes(), row.mediaType()))
+            .toList();
+    return new DocumentList(items, items.size());
   }
 
   @PutMapping("/spaces/{spaceId}/members/{userId}")

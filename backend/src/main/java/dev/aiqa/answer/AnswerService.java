@@ -21,6 +21,8 @@ public class AnswerService {
   /** 内存余弦模式最多扫描的候选条数；启用 pgvector 后由数据库按余弦取最近邻，不再受此限制。 */
   private static final int VECTOR_SCAN_LIMIT = 2000;
   private static final int VECTOR_TOP = 60;
+  /** 同一份文档最多进候选的块数：长表格（如按城市逐行的台账）否则会把名额占满。 */
+  private static final int PER_DOCUMENT_CHUNKS = 3;
 
   /**
    * 读取权限的唯一口径：显式成员授权，或系统管理员默认最高权限。
@@ -112,23 +114,49 @@ public class AnswerService {
       return List.of();
     }
     // 启用嵌入时多取一些词法候选，再与向量候选混合；关闭时行为与之前完全一致。
-    int lexicalLimit = embeddings.enabled() ? Math.max(60, CANDIDATE_LIMIT * 3) : CANDIDATE_LIMIT;
+    // 多取几倍候选：按文档去重后还要回填，不能让前 24 条被同一份长表格占满。
+    int lexicalLimit = Math.max(200, CANDIDATE_LIMIT * 6);
     List<EvidenceCandidate> lexical = lexicalCandidates(
         questionId, userId, allowed, query, lexicalLimit);
-    if (!embeddings.enabled()) {
-      return lexical;
+    List<EvidenceCandidate> candidates = lexical;
+    if (embeddings.enabled()) {
+      float[] queryVector = embeddings.embed(questionText);
+      if (queryVector != null) {
+        List<HybridRanker.VectorCandidate<EvidenceCandidate>> vectors =
+            vectorCandidates(questionId, userId, allowed, queryVector);
+        if (!vectors.isEmpty()) {
+          candidates = HybridRanker.merge(lexical, vectors, queryVector, CANDIDATE_LIMIT,
+              EvidenceCandidate::chunkId);
+        }
+      }
     }
-    float[] queryVector = embeddings.embed(questionText);
-    if (queryVector == null) {
-      return lexical;
+    return diversify(candidates, PER_DOCUMENT_CHUNKS, CANDIDATE_LIMIT);
+  }
+
+
+  /**
+   * 限制单份文档进入候选的块数，保持原有相关度顺序。
+   *
+   * <p>按城市逐行的台账、很长的政策表格会被切成很多块，词法命中时容易占满全部候选，
+   * 把真正给出条款的另一份文档挤出去；按文档限流后仍能取满 {@code limit} 条。
+   */
+  private static List<EvidenceCandidate> diversify(
+      List<EvidenceCandidate> candidates, int perDocument, int limit) {
+    java.util.Map<UUID, Integer> used = new java.util.HashMap<>();
+    List<EvidenceCandidate> picked = new ArrayList<>();
+    for (EvidenceCandidate candidate : candidates) {
+      UUID key = candidate.documentVersionId();
+      int count = used.getOrDefault(key, 0);
+      if (count >= perDocument) {
+        continue;
+      }
+      used.put(key, count + 1);
+      picked.add(candidate);
+      if (picked.size() >= limit) {
+        break;
+      }
     }
-    List<HybridRanker.VectorCandidate<EvidenceCandidate>> vectors =
-        vectorCandidates(questionId, userId, allowed, queryVector);
-    if (vectors.isEmpty()) {
-      return lexical;
-    }
-    return HybridRanker.merge(lexical, vectors, queryVector, CANDIDATE_LIMIT,
-        EvidenceCandidate::chunkId);
+    return picked;
   }
 
   /** 按关键词取候选，顺序即词法相关度。 */
@@ -346,12 +374,12 @@ public class AnswerService {
       return true;
     }
     List<String> questionTokens = keywords.tokens(question.text());
-    EvidenceSupport.Assessment support = EvidenceSupport.assess(
-        question.text(),
-        questionTokens,
+    List<EvidenceSupport.Candidate> supportCandidates =
         candidates.stream()
             .map(c -> new EvidenceSupport.Candidate(c.documentName(), c.text()))
-            .toList());
+            .toList();
+    EvidenceSupport.Assessment support =
+        EvidenceSupport.assess(question.text(), questionTokens, supportCandidates);
     if (!support.sufficient()) {
       // 关键词到但内容不支持所问：按无依据处理，不写引用，避免把顺带出现的片段讲成结论。
       log.info("证据不足 question={} reason={} terms={}",
@@ -362,6 +390,23 @@ public class AnswerService {
     // 覆盖优先重排：复合问题的各个方面都进入靠前候选，而不是被同一文档的相近片段占满。
     List<EvidenceCandidate> ordered =
         EvidenceSupport.rerank(questionTokens, candidates, EvidenceCandidate::text);
+    // 表格行常被同名的长文档或台账挤到第 10 条之外：按「命中实词数 + 是否带数值」重新排序，
+    // 让同时包含所问城市/对象与金额的那一行进入前十，判定、生成、落库共用同一批证据。
+    List<String> rankTerms = EvidenceSupport.contentTerms(questionTokens);
+    ordered = ordered.stream()
+        .sorted(java.util.Comparator.comparingInt((EvidenceCandidate candidate) -> {
+          String text = candidate.text() == null ? "" : candidate.text();
+          int hits = 0;
+          for (String term : rankTerms) {
+            if (text.contains(term)) {
+              hits++;
+            }
+          }
+          boolean numeric = EvidenceSupport.hasNumericSupport(
+              List.of(new EvidenceSupport.Candidate(candidate.documentName(), text)), questionTokens);
+          return -(hits * 2 + (numeric ? 1 : 0));
+        }))
+        .toList();
     // 判定、生成、落库共用同一批证据：三处输入不一致会出现「判定说够、模型却没看到」。
     List<EvidenceCandidate> selected = selectEvidence(ordered);
     String callId = UUID.randomUUID().toString();
@@ -408,7 +453,15 @@ public class AnswerService {
       questions.recordUsage(UUID.randomUUID().toString(), questionId, question.userId(),
           verdict.inputTokens(), verdict.outputTokens());
     }
-    if (!verdict.sufficient()) {
+    // 判定模型漏读表格行时，用「实词 + 近邻数字」的确定性规则兜底；
+    // 只在有数值共现时放行，无关主题的问题仍会被拒答。
+    boolean numericFallback = !verdict.sufficient() && verdict.available()
+        && EvidenceSupport.hasNumericSupport(supportCandidates, questionTokens);
+    if (!verdict.sufficient() && numericFallback) {
+      log.info("判定漏读但证据含数值，按数值共现放行 question={} reason={}",
+          questionId, verdict.reason());
+    }
+    if (!verdict.sufficient() && !numericFallback) {
       log.info("相关性判定为无依据 question={} reason={}", questionId, verdict.reason());
       // 判定真正执行过（available）才说明"资料里没有"；不可用是服务问题，文案要区分。
       returnNoEvidence(

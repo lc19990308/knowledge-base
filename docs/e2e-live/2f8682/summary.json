@@ -1,0 +1,54 @@
+{
+  "runId": "2f8682",
+  "baseURL": "http://localhost:5173",
+  "startedAt": "2026-11-30T06:07:43.933Z",
+  "finishedAt": "2026-11-30T06:10:31.600Z",
+  "durationMs": 167667,
+  "total": 137,
+  "passed": 135,
+  "warned": 2,
+  "failed": 0,
+  "interrupted": null,
+  "failures": [],
+  "warnings": [
+    {
+      "id": "KB-21",
+      "title": "草稿条目缺少 policyState 时按契约返回 422（当前实现返回 500，缺陷候选）",
+      "error": "maint PUT /spaces/460c8e39-dcb7-4a06-a566-7bb8e55684e7/draft HTTP 500 code=INTERNAL_ERROR requestId=94fc7f55-3749-4ec0-8231-d2c044341fa8\n\n500 !== 422\n"
+    },
+    {
+      "id": "AUTHZ-M07",
+      "title": "缺少 multipart 文件的导入请求应按参数错误返回 400（当前 500，缺陷候选）",
+      "error": "readerA POST /spaces/460c8e39-dcb7-4a06-a566-7bb8e55684e7/imports HTTP 500 code=INTERNAL_ERROR requestId=30a2f740-6a99-43ba-8a89-a03343ec57c0\n\n500 !== 400\n"
+    }
+  ],
+  "seed": {
+    "spaces": [
+      "normal",
+      "restricted",
+      "archived",
+      "revoke",
+      "withdraw",
+      "unpublished",
+      "boundaries",
+      "versioned",
+      "created"
+    ],
+    "documents": 13,
+    "assistants": [
+      "travel",
+      "station",
+      "revoke",
+      "withdraw"
+    ],
+    "users": [
+      "admin",
+      "maint",
+      "readerA",
+      "readerB",
+      "outsider",
+      "temp",
+      "creator"
+    ]
+  }
+}

@@ -1,0 +1,3 @@
+{"seq":1,"id":"STREAM-01","title":"生成期间收到增量，done 收尾后轮询结果与增量同源","actor":null,"status":"PASS","durationMs":7440,"evidence":{"event":"timeout","deltas":0,"firstDeltaMs":null,"frames":["timeout"],"chars":106}}
+{"seq":2,"id":"STREAM-02","title":"已结束的问题重连流：回放缓冲后以 done 收尾（无缓冲则直接 done）","actor":null,"status":"PASS","durationMs":22,"evidence":{"events":["delta","done"],"replayed":1,"elapsedMs":20}}
+{"seq":3,"id":"STREAM-03","title":"超过服务端流超时后收到 timeout，轮询仍返回完整答案","actor":null,"status":"PASS","durationMs":8000,"evidence":{"events":["timeout"],"status":"SUCCEEDED"}}

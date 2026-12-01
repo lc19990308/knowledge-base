@@ -57,6 +57,13 @@ public class ApiExceptionHandler extends ResponseEntityExceptionHandler {
     return super.handleExceptionInternal(ex, response.getBody(), response.getHeaders(), status, request);
   }
 
+  /** 缺少 multipart 表单（例如导入缺少 files）属于请求格式错误，按 400 返回而不是 500。 */
+  @ExceptionHandler(org.springframework.web.multipart.MultipartException.class)
+  public ResponseEntity<ApiProblem> handleMultipart(Exception ex, HttpServletRequest request) {
+    return problem(request, HttpStatus.BAD_REQUEST, ErrorCode.INVALID_REQUEST,
+        "请求必须为 multipart/form-data，且包含 files 字段", HttpHeaders.EMPTY);
+  }
+
   @ExceptionHandler(Exception.class)
   public ResponseEntity<ApiProblem> unexpected(Exception ex, HttpServletRequest request) throws Exception {
     if (!isApi(request) || ex instanceof org.springframework.security.core.AuthenticationException

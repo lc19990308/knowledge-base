@@ -9,7 +9,7 @@ import FormInput from '../components/FormInput.vue'
 import FormFileInput from '../components/FormFileInput.vue'
 import SelectMenu from '../components/SelectMenu.vue'
 import PaginationBar from '../components/PaginationBar.vue'
-import { usePagedList } from '../pagination'
+import { DEFAULT_PAGE_SIZE, usePagedList } from '../pagination'
 import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { RefreshCw } from '@lucide/vue'
@@ -19,6 +19,7 @@ import {
   getSpace,
   getDraftDocument,
   listAllPublishRequests,
+  listSpaceDocuments,
   listSpaces,
   submitPublishRequest,
   updateDocumentVersion,
@@ -27,6 +28,7 @@ import {
   type DraftEntry,
   type PublishRequest,
   type Space,
+  type SpaceDocument,
 } from '../api/knowledge'
 import {
   describeError,
@@ -51,6 +53,25 @@ const preview = ref<DraftDocumentPreview | null>(null)
 const updateTarget = ref<DraftEntry | null>(null)
 const updating = ref(false)
 const previewError = ref<string | null>(null)
+// 只读成员看到的是当前发布快照，与维护者的草稿视图分开取数。
+const publishedDocuments = ref<SpaceDocument[]>([])
+const publishedState = ref<'idle' | 'loading' | 'loaded' | 'error'>('idle')
+const publishedError = ref<string | null>(null)
+let publishedRequest: AbortController | undefined
+// 抽屉里的两张表都由接口一次性返回（草稿要整份提交、快照清单规模可控），
+// 因此在前端切片分页；页码与条数交给公共 PaginationBar。
+const draftPage = ref(1)
+const draftPageSize = ref(DEFAULT_PAGE_SIZE)
+const draftPageItems = computed(() => {
+  const start = (draftPage.value - 1) * draftPageSize.value
+  return draftEntries.value.slice(start, start + draftPageSize.value)
+})
+const publishedPage = ref(1)
+const publishedPageSize = ref(DEFAULT_PAGE_SIZE)
+const publishedPageItems = computed(() => {
+  const start = (publishedPage.value - 1) * publishedPageSize.value
+  return publishedDocuments.value.slice(start, start + publishedPageSize.value)
+})
 
 const nameFilter = ref('')
 const statusFilter = ref<'' | 'published' | 'draft' | 'reviewing'>('')
@@ -227,14 +248,26 @@ async function loadDraft(spaceId: string): Promise<void> {
   draftState.value = 'loading'
   draftEntries.value = []
   draftEtag.value = ''
+  draftPage.value = 1
   preview.value = null
   previewError.value = null
   const space = selectedSpace.value
-  if (!space || space.spaceId !== spaceId || !space.canMaintain) {
+  if (!space || space.spaceId !== spaceId) {
     draftState.value = 'forbidden'
     draftRequest = undefined
     return
   }
+  if (!space.canMaintain) {
+    // 只读成员没有草稿视图：改为读取当前发布快照的文档清单。
+    draftState.value = 'loaded'
+    draftRequest = undefined
+    publishedPage.value = 1
+    await loadPublishedDocuments(spaceId)
+    return
+  }
+  publishedRequest?.abort()
+  publishedDocuments.value = []
+  publishedState.value = 'idle'
   try {
     const draft = await getDraft(spaceId, request.signal)
     if (request.signal.aborted) return
@@ -252,6 +285,41 @@ async function loadDraft(spaceId: string): Promise<void> {
   } finally {
     if (draftRequest === request) draftRequest = undefined
   }
+}
+
+/**
+ * 只读成员的文档清单：来自当前发布快照，未发布/已撤回时服务端返回 404，
+ * 这里按「该空间还没有已发布文档」展示，不冒充错误。
+ */
+async function loadPublishedDocuments(spaceId: string): Promise<void> {
+  publishedRequest?.abort()
+  const request = new AbortController()
+  publishedRequest = request
+  publishedDocuments.value = []
+  publishedError.value = null
+  publishedPage.value = 1
+  publishedState.value = 'loading'
+  try {
+    const list = await listSpaceDocuments(spaceId, request.signal)
+    if (request.signal.aborted) return
+    publishedDocuments.value = list.items
+    publishedState.value = 'loaded'
+  } catch (failure) {
+    if (request.signal.aborted) return
+    publishedState.value = 'error'
+    publishedError.value = describe(failure)
+  } finally {
+    if (publishedRequest === request) publishedRequest = undefined
+  }
+}
+
+/** 只读列表里的文档跳到详情页预览/下载；空间上下文由查询参数带过去。 */
+function openPublishedDocument(documentVersionId: string): void {
+  if (!selectedSpace.value) return
+  void router.push({
+    path: `/documents/${documentVersionId}`,
+    query: { space: selectedSpace.value.spaceId },
+  })
 }
 
 const drawerOpen = ref(false)
@@ -728,9 +796,113 @@ onMounted(() => {
         width="960px"
         @close="closeDrawer"
       >
-        <template #hint> 同名文件可直接更新为新版本 </template>
+        <template #hint>
+          {{
+            selectedSpace?.canMaintain
+              ? '同名文件可直接更新为新版本'
+              : '只读成员可预览并下载当前已发布版本'
+          }}
+        </template>
 
-        <p v-if="draftState === 'loading'" class="bk-text-sm bk-muted">
+        <p
+          v-if="
+            selectedSpace &&
+            !selectedSpace.canMaintain &&
+            publishedState === 'loading'
+          "
+          class="bk-text-sm bk-muted"
+        >
+          正在读取已发布文档…
+        </p>
+        <div
+          v-else-if="
+            selectedSpace &&
+            !selectedSpace.canMaintain &&
+            publishedState === 'error'
+          "
+          class="bk-notice bk-notice-fail"
+          role="alert"
+        >
+          {{ publishedError }}
+        </div>
+        <div v-else-if="selectedSpace && !selectedSpace.canMaintain">
+          <div class="bk-table-wrap table-in-card table-compact">
+            <table class="bk-table">
+              <thead>
+                <tr>
+                  <th>文档名称</th>
+                  <th>格式 · 大小</th>
+                  <th>可检索</th>
+                  <th>政策状态</th>
+                  <th>操作</th>
+                </tr>
+              </thead>
+              <tbody>
+                <tr v-if="publishedDocuments.length === 0">
+                  <td colspan="5" class="empty-cell">
+                    该空间当前没有已发布的文档。
+                  </td>
+                </tr>
+                <tr
+                  v-for="document in publishedPageItems"
+                  :key="document.documentVersionId"
+                >
+                  <td class="doc-name">
+                    <div class="bk-row-title">{{ document.name }}</div>
+                    <div class="bk-row-sub">
+                      第 {{ document.versionNumber }} 版
+                    </div>
+                  </td>
+                  <td class="doc-meta">
+                    <span class="ver">{{
+                      mediaTypeLabel(document.mediaType)
+                    }}</span>
+                    <span class="doc-size">{{
+                      formatBytes(document.sizeBytes)
+                    }}</span>
+                  </td>
+                  <td class="nowrap">
+                    <span
+                      :class="
+                        document.status === 'READY'
+                          ? 'bk-badge bk-badge-ok'
+                          : 'bk-badge bk-badge-draft'
+                      "
+                    >
+                      {{
+                        document.status === 'READY'
+                          ? '可检索'
+                          : statusLabel(document.status)
+                      }}
+                    </span>
+                  </td>
+                  <td class="nowrap">
+                    <span :class="statusTone(document.policyState)">{{
+                      statusLabel(document.policyState)
+                    }}</span>
+                  </td>
+                  <td>
+                    <button
+                      class="bk-btn bk-btn-sm bk-btn-info"
+                      type="button"
+                      @click="openPublishedDocument(document.documentVersionId)"
+                    >
+                      预览
+                    </button>
+                  </td>
+                </tr>
+              </tbody>
+            </table>
+          </div>
+          <PaginationBar
+            v-model:page="publishedPage"
+            v-model:page-size="publishedPageSize"
+            :total="publishedDocuments.length"
+            unit="份文档"
+            label="已发布文档分页"
+          />
+        </div>
+        <p v-else-if="draftState === 'loading'" class="bk-text-sm bk-muted">
           正在读取草稿…
         </p>
         <div
@@ -760,7 +932,7 @@ onMounted(() => {
                   </td>
                 </tr>
                 <tr
-                  v-for="entry in draftEntries"
+                  v-for="entry in draftPageItems"
                   :key="entry.documentVersionId"
                 >
                   <td class="doc-name">
@@ -826,6 +998,14 @@ onMounted(() => {
             </table>
           </div>
 
+          <PaginationBar
+            v-model:page="draftPage"
+            v-model:page-size="draftPageSize"
+            :total="draftEntries.length"
+            unit="份文档"
+            label="草稿文档分页"
+          />
+
           <p v-if="previewError" class="bk-notice bk-notice-fail" role="alert">
             {{ previewError }}
           </p>
@@ -843,40 +1023,42 @@ onMounted(() => {
           </article>
         </template>
         <template #actions>
-          <span class="bk-text-xs bk-muted drawer-draft-version">
-            草稿版本 {{ draftEtag === '' ? '未知' : draftEtag }}
-          </span>
-          <div class="drawer-action-group">
-            <button
-              class="bk-btn bk-btn-sm bk-btn-ghost icon-btn"
-              :class="{ 'is-loading': draftState === 'loading' }"
-              type="button"
-              aria-label="刷新草稿"
-              title="刷新草稿"
-              :disabled="draftState === 'loading'"
-              @click="loadDraft(selectedId)"
-            >
-              <RefreshCw :size="15" aria-hidden="true" />
-            </button>
-            <button
-              class="bk-btn bk-btn-neutral drawer-import"
-              type="button"
-              :disabled="!selectedSpace.canMaintain"
-              @click="openImport(selectedSpace)"
-            >
-              导入新文档
-            </button>
-            <button
-              class="bk-btn bk-btn-primary"
-              type="button"
-              :disabled="
-                submitting || draftEntries.length === 0 || draftEtag === ''
-              "
-              @click="submitReview"
-            >
-              {{ submitting ? '提交中…' : '提交变更审核' }}
-            </button>
-          </div>
+          <template v-if="selectedSpace?.canMaintain">
+            <span class="bk-text-xs bk-muted drawer-draft-version">
+              草稿版本 {{ draftEtag === '' ? '未知' : draftEtag }}
+            </span>
+            <div class="drawer-action-group">
+              <button
+                class="bk-btn bk-btn-sm bk-btn-ghost icon-btn"
+                :class="{ 'is-loading': draftState === 'loading' }"
+                type="button"
+                aria-label="刷新草稿"
+                title="刷新草稿"
+                :disabled="draftState === 'loading'"
+                @click="loadDraft(selectedId)"
+              >
+                <RefreshCw :size="15" aria-hidden="true" />
+              </button>
+              <button
+                class="bk-btn bk-btn-neutral drawer-import"
+                type="button"
+                :disabled="!selectedSpace.canMaintain"
+                @click="openImport(selectedSpace)"
+              >
+                导入新文档
+              </button>
+              <button
+                class="bk-btn bk-btn-primary"
+                type="button"
+                :disabled="
+                  submitting || draftEntries.length === 0 || draftEtag === ''
+                "
+                @click="submitReview"
+              >
+                {{ submitting ? '提交中…' : '提交变更审核' }}
+              </button>
+            </div>
+          </template>
         </template>
       </DrawerPanel>
     </OverlayTransition>

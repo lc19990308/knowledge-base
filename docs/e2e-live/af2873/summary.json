@@ -1,0 +1,41 @@
+{
+  "runId": "af2873",
+  "baseURL": "http://localhost:5173",
+  "startedAt": "2026-11-30T08:45:16.331Z",
+  "finishedAt": "2026-11-30T08:45:40.747Z",
+  "durationMs": 24416,
+  "total": 3,
+  "passed": 3,
+  "warned": 0,
+  "failed": 0,
+  "interrupted": null,
+  "failures": [],
+  "warnings": [],
+  "seed": {
+    "spaces": [
+      "normal",
+      "restricted",
+      "archived",
+      "revoke",
+      "withdraw",
+      "unpublished",
+      "boundaries"
+    ],
+    "documents": 13,
+    "assistants": [
+      "travel",
+      "station",
+      "revoke",
+      "withdraw"
+    ],
+    "users": [
+      "admin",
+      "maint",
+      "readerA",
+      "readerB",
+      "outsider",
+      "temp",
+      "creator"
+    ]
+  }
+}

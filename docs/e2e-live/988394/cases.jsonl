@@ -1,0 +1,142 @@
+{"seq":1,"id":"KB-01","title":"一次导入 8 份 5 种格式的文档，逐文件 READY 且版本号为 1","actor":null,"status":"PASS","durationMs":1,"evidence":{"files":8,"extensions":[".docx",".md",".pdf",".pptx",".txt",".xlsx"]}}
+{"seq":2,"id":"KB-02","title":"同名文件重复导入被跳过，不覆盖既有版本","actor":null,"status":"PASS","durationMs":1077,"evidence":{"status":"SKIPPED_DUPLICATE","code":"DUPLICATE_NAME"}}
+{"seq":3,"id":"KB-03","title":"扫描件（无文字层）标记 NO_TEXT，不进入可检索正文","actor":null,"status":"PASS","durationMs":548,"evidence":{"status":"NO_TEXT","code":"NO_EXTRACTABLE_TEXT"}}
+{"seq":4,"id":"KB-04","title":"扩展名与内容不符的文件被拒绝（SUSPICIOUS_FILE）","actor":null,"status":"PASS","durationMs":27,"evidence":{"status":"REJECTED","code":"SUSPICIOUS_FILE"}}
+{"seq":5,"id":"KB-05","title":"单文件超过 10 MiB 返回 413 PAYLOAD_TOO_LARGE，且整批不落库","actor":null,"status":"PASS","durationMs":120,"evidence":{"bytes":10485761,"status":413}}
+{"seq":6,"id":"KB-06","title":"一次提交 11 个文件被拒（上限 10）","actor":null,"status":"PASS","durationMs":11,"evidence":{"files":11,"status":413}}
+{"seq":7,"id":"KB-07","title":"导入幂等：同键同内容复用同一批次，同键不同内容 409","actor":null,"status":"PASS","durationMs":42,"evidence":{"batchId":"a4b517e2-a0c2-4cd2-82b6-ee3d096d3cb8","conflict":"IDEMPOTENCY_KEY_REUSED"}}
+{"seq":8,"id":"KB-08","title":"缺少 If-Match 的草稿替换返回 428，并提示需要前置条件","actor":null,"status":"PASS","durationMs":19,"evidence":{"status":428}}
+{"seq":9,"id":"KB-09","title":"旧 ETag 写入被拒（412/409 ETAG_MISMATCH），草稿内容不被覆盖","actor":null,"status":"PASS","durationMs":41,"evidence":{"status":412,"entries":8}}
+{"seq":10,"id":"KB-10","title":"草稿条目重复或有效期倒挂返回 422","actor":null,"status":"PASS","durationMs":22,"evidence":{"duplicated":422,"inverted":422}}
+{"seq":11,"id":"KB-11","title":"已发布空间：名称与正文检索命中同一 documentVersionId","actor":null,"status":"PASS","durationMs":13,"evidence":{"nameHit":"FIN-TR-017_差旅报销办法_v2.1.md","validity":"EFFECTIVE"}}
+{"seq":12,"id":"KB-12","title":"空白关键词与无关词都返回 NO_MATCH，不出现空指针或 500","actor":null,"status":"PASS","durationMs":13,"evidence":{"blank":"NO_MATCH","missing":"NO_MATCH"}}
+{"seq":13,"id":"KB-13","title":"读者预览正文含条款锚点，原件下载 SHA-256 与上传一致","actor":null,"status":"PASS","durationMs":28,"evidence":{"sha256":"130f14c2daa40b935c6c2ebce0617a336765bd0aed112b656913727b44391072","bytes":943}}
+{"seq":14,"id":"KB-14","title":"未发布空间：成员能看到空间，但检索与文档预览 404","actor":null,"status":"PASS","durationMs":15,"evidence":{"spaceVisible":true,"search":404}}
+{"seq":15,"id":"KB-15","title":"维护者新建空间 → 导入 → 提审 → 管理员带理由驳回","actor":null,"status":"PASS","durationMs":655,"evidence":{"spaceId":"fe26429c-385e-4335-a6a8-ddbae063ecee","requestId":"618c8342-3840-4ecb-800d-b5def5a4c79f","rejected":"REJECTED"}}
+{"seq":16,"id":"KB-16","title":"驳回后重提并通过，读者检索命中 new 版本内容","actor":null,"status":"PASS","durationMs":70,"evidence":{"publicationId":"060d3f5a-d90c-4618-acf8-8b672db9bcd1","items":1}}
+{"seq":17,"id":"KB-17","title":"同文件名上传新版本：版本号 +1，草稿替换后重新发布，旧内容不再命中","actor":null,"status":"PASS","durationMs":655,"evidence":{"versionNumber":2,"oldStatus":"READY","oldPreview":404}}
+{"seq":18,"id":"KB-18","title":"发布申请幂等：同键同内容回放同一申请，同键不同内容 409","actor":null,"status":"PASS","durationMs":629,"evidence":{"requestId":"18345826-8807-48dc-a188-265639c21068","conflict":"IDEMPOTENCY_KEY_REUSED"}}
+{"seq":19,"id":"KB-19","title":"跨空间引用文档：草稿写入按“空间内不存在”返回 404","actor":null,"status":"PASS","durationMs":18,"evidence":{"status":404}}
+{"seq":20,"id":"KB-21","title":"草稿条目缺少 policyState 时按契约返回 422（当前实现返回 500，缺陷候选）","actor":null,"status":"WARN","durationMs":20,"error":"maint PUT /spaces/718cc18d-12ea-4ad5-b5a2-f5ac32899db0/draft HTTP 500 code=INTERNAL_ERROR requestId=9b8f8f1b-9415-4ec6-a96b-448e3cf8607b\n\n500 !== 422\n"}
+{"seq":21,"id":"KB-22","title":"只读成员读取当前发布快照清单；未发布/无权限统一 404，管理员空清单","actor":null,"status":"PASS","durationMs":31,"evidence":{"reader":8,"admin":8}}
+{"seq":22,"id":"KB-20","title":"发布后原件类型与大小可读回，ext 与上传一致","actor":null,"status":"PASS","durationMs":10,"evidence":{"mediaType":"text/markdown","sizeBytes":709}}
+{"seq":23,"id":"QA-01","title":"首问自动建会话并回答：报销时限 15 个工作日，引用可定位","actor":null,"status":"PASS","durationMs":14311,"evidence":{"questionId":"c4ff5309-cde1-48ab-9dde-c669427a5240","conversationId":"aa91c5cb-0777-4b90-8e38-8869a5d25da7","attempts":1,"citations":[{"name":"FIN-TR-017_差旅报销办法_v2.1.md","validity":"EFFECTIVE"}],"tokenTotal":2144}}
+{"seq":24,"id":"QA-02","title":"成都住宿标准：回答 460 元/人/晚，引用住宿标准表","actor":null,"status":"PASS","durationMs":7161,"evidence":{"text":"在成都出差，住宿一晚最多可报销 **460 元人民币/人/晚（含税）**，成都属于 B 档城市 [2]。该限额适用于境内出差的正式员工，金额含税、按每人每晚计算 [1]。","citations":["FIN-TR-022_差旅住宿标准_v1.2.md","FIN-TR-022_差旅住宿标准_v1.2.md"]}}
+{"seq":25,"id":"QA-03","title":"跨文档组合题：同时给出 15 个工作日与 460 元，各带依据","actor":null,"status":"WARN","durationMs":19272,"error":"组合题应包含报销时限：暂时无法确认回答依据，请稍后重试。"}
+{"seq":26,"id":"QA-04","title":"现行与历史对照：10 天只作为历史口径出现，引用标 EXPIRED","actor":null,"status":"PASS","durationMs":14284,"evidence":{"archived":1,"current":1,"kinds":["ANSWER"]}}
+{"seq":27,"id":"QA-05","title":"待核实政策：90 元/晚只能以“待核实”呈现，引用有效性 UNCERTAIN","actor":null,"status":"PASS","durationMs":9189,"evidence":{"refused":false,"validity":["UNCERTAIN"],"kinds":["UNCERTAIN"],"qualifier":true,"note":"给出条款并标注待核实"}}
+{"seq":28,"id":"QA-06","title":"授权读者问驻点津贴：回答 873 元/人/日，引用受限文档","actor":null,"status":"PASS","durationMs":9190,"evidence":{"citations":["FIN-SP-006_海外驻点例外_v1.0.md"]}}
+{"seq":29,"id":"QA-07","title":"同题不同权限：未授权读者问同一问题，不得出现 873 或受限原文","actor":null,"status":"PASS","durationMs":15246,"evidence":{"kinds":["NO_EVIDENCE"],"citations":0}}
+{"seq":30,"id":"QA-08","title":"无依据问题返回 NO_EVIDENCE 且零引用，不编造天数","actor":null,"status":"PASS","durationMs":1034,"evidence":{"kinds":["NO_EVIDENCE"],"text":"当前可访问且已发布的资料中没有能够支持回答的内容。"}}
+{"seq":31,"id":"QA-09","title":"撤权/撤回前置数据：例外审批与驻点交通补贴各问一次并留下引用","actor":null,"status":"PASS","durationMs":12255,"evidence":{"revoke":"b1a7089b-ecbf-4900-8fd8-c9561dd45b9a","withdraw":"92d1f8a5-89df-42d8-88ff-bbe90bb5e8c6","revokeCitations":1,"withdrawCitations":1}}
+{"seq":32,"id":"QA-10","title":"引用原件下载与上传原件哈希一致（引用不是脱敏副本）","actor":null,"status":"PASS","durationMs":16,"evidence":{"citationId":"926e7331-d9a4-4638-9641-f3e75c03a477","name":"FIN-TR-017_差旅报销办法_v2.1.md","bytes":943,"sha256":"130f14c2daa40b935c6c2ebce0617a336765bd0aed112b656913727b44391072"}}
+{"seq":33,"id":"QA-11","title":"已归档会话不能提交新问题（409），恢复后可继续","actor":null,"status":"PASS","durationMs":25387,"evidence":{"conversationId":"b5380404-4e47-4c8c-a5fb-5d4e215e65fe","resumed":"2cb38d98-8f9a-4335-994d-cf503847c5be"}}
+{"seq":34,"id":"QA-12","title":"删除会话后，会话、消息、问题与引用一并不可访问","actor":null,"status":"PASS","durationMs":12259,"evidence":{"conversationId":"2888a7ee-3354-4579-9703-986a582c89ca","citations":1}}
+{"seq":35,"id":"QA-13","title":"不可选模型在受理阶段返回 422，不产生排队问题","actor":null,"status":"PASS","durationMs":18,"evidence":{"status":422}}
+{"seq":36,"id":"QA-14","title":"用量归属：读者只看得到自己的数据，管理员能看全员汇总","actor":null,"status":"PASS","durationMs":25,"evidence":{"readerQuestions":12,"allQuestions":174,"tokens":17368}}
+{"seq":37,"id":"UI-01-admin","title":"系统管理员在浏览器完成账号密码 + 验证码登录","actor":null,"status":"PASS","durationMs":1309,"evidence":{"path":"/","userId":"4cabe69f-3176-4037-8194-7309014078e9"}}
+{"seq":38,"id":"UI-01-maint","title":"资料维护员在浏览器完成账号密码 + 验证码登录","actor":null,"status":"PASS","durationMs":1054,"evidence":{"path":"/","userId":"388dfb78-2be3-4c86-ba73-cfa09738ee26"}}
+{"seq":39,"id":"UI-01-readerA","title":"授权读者在浏览器完成账号密码 + 验证码登录","actor":null,"status":"PASS","durationMs":1598,"evidence":{"path":"/","userId":"eaf27163-54f5-44c8-b504-a29342a893fb"}}
+{"seq":40,"id":"UI-01-readerB","title":"受限读者在浏览器完成账号密码 + 验证码登录","actor":null,"status":"PASS","durationMs":1226,"evidence":{"path":"/","userId":"53178f9c-0698-4ec9-9402-3b25be559d42"}}
+{"seq":41,"id":"UI-02","title":"读者侧栏没有管理入口，管理员侧栏完整","actor":null,"status":"PASS","durationMs":396,"evidence":{"readerHides":5,"adminShows":4}}
+{"seq":42,"id":"UI-03","title":"普通用户直接访问管理员路由进入 403 页，不渲染管理内容","actor":null,"status":"PASS","durationMs":2068,"evidence":{"routes":4}}
+{"seq":43,"id":"UI-04","title":"读者在知识库只看到有权限的空间，管理员能看到受限空间","actor":null,"status":"PASS","durationMs":1211,"evidence":{"readerSeesNormal":true,"readerSeesRestricted":false,"adminSeesRestricted":true}}
+{"seq":44,"id":"UI-05","title":"读者打开文档详情能看到正文条款（预览来自服务端提取）","actor":null,"status":"PASS","durationMs":137,"evidence":{"path":"/documents/f3f161b3-e6d2-44c6-b628-b4e681788661","chars":376}}
+{"seq":45,"id":"UI-06","title":"受限读者直接打开受限文档地址不会得到正文","actor":null,"status":"PASS","durationMs":120,"evidence":{"shownError":true,"contentNodes":0}}
+{"seq":46,"id":"UI-07","title":"读者在页面上提问并看到答案与可点开的引用","actor":null,"status":"PASS","durationMs":1723,"evidence":{"accepted":202,"citationRendered":true}}
+{"seq":47,"id":"UI-08","title":"维护者在发布管理看到自己提交的申请，但没有「通过并发布」入口","actor":null,"status":"PASS","durationMs":571,"evidence":{"requestVisible":true,"reviewButton":0}}
+{"seq":48,"id":"UI-09","title":"管理员在问答统计页看到本周期用量数据","actor":null,"status":"PASS","durationMs":1348,"evidence":{"chars":11036}}
+{"seq":49,"id":"UI-10","title":"只读成员在知识库看到发布快照文档清单并可直接预览","actor":null,"status":"PASS","durationMs":453,"evidence":{"rows":9,"path":"/documents/f3f161b3-e6d2-44c6-b628-b4e681788661"}}
+{"seq":50,"id":"UI-12","title":"抽屉表格多页分页：翻页与切换每页条数都按切片渲染","actor":null,"status":"PASS","durationMs":1164,"evidence":{"pages":3,"pageSize":20}}
+{"seq":51,"id":"UI-13","title":"维护者草稿抽屉也有分页条，维护动作仍在","actor":null,"status":"PASS","durationMs":359,"evidence":{"draftRows":8}}
+{"seq":52,"id":"UI-11","title":"页面退出登录后回到登录页，受保护路由再次跳转登录","actor":null,"status":"PASS","durationMs":678,"evidence":{"logout":204,"redirected":true}}
+{"seq":53,"id":"AUTHZ-VA01","title":"读者甲调用管理员接口被拒：读取用户列表","actor":null,"status":"PASS","durationMs":8,"evidence":{"path":"/users","status":403,"code":"FORBIDDEN"}}
+{"seq":54,"id":"AUTHZ-VA02","title":"读者甲调用管理员接口被拒：创建本地账号","actor":null,"status":"PASS","durationMs":12,"evidence":{"path":"/users","status":403,"code":"FORBIDDEN"}}
+{"seq":55,"id":"AUTHZ-VA03","title":"读者甲调用管理员接口被拒：修改他人启用状态与角色","actor":null,"status":"PASS","durationMs":11,"evidence":{"path":"/users/53178f9c-0698-4ec9-9402-3b25be559d42/access","status":403,"code":"FORBIDDEN"}}
+{"seq":56,"id":"AUTHZ-VA04","title":"读者甲调用管理员接口被拒：重置他人密码","actor":null,"status":"PASS","durationMs":8,"evidence":{"path":"/users/53178f9c-0698-4ec9-9402-3b25be559d42/credential","status":403,"code":"FORBIDDEN"}}
+{"seq":57,"id":"AUTHZ-VA05","title":"读者甲调用管理员接口被拒：读取全局设置","actor":null,"status":"PASS","durationMs":4,"evidence":{"path":"/settings/global","status":403,"code":"FORBIDDEN"}}
+{"seq":58,"id":"AUTHZ-VA06","title":"读者甲调用管理员接口被拒：写入全局设置","actor":null,"status":"PASS","durationMs":12,"evidence":{"path":"/settings/global","status":403,"code":"FORBIDDEN"}}
+{"seq":59,"id":"AUTHZ-VA07","title":"读者甲调用管理员接口被拒：读取空间成员","actor":null,"status":"PASS","durationMs":5,"evidence":{"path":"/spaces/718cc18d-12ea-4ad5-b5a2-f5ac32899db0/members","status":403,"code":"FORBIDDEN"}}
+{"seq":60,"id":"AUTHZ-VA08","title":"读者甲调用管理员接口被拒：修改空间成员权限","actor":null,"status":"PASS","durationMs":10,"evidence":{"path":"/spaces/718cc18d-12ea-4ad5-b5a2-f5ac32899db0/members/53178f9c-0698-4ec9-9402-3b25be559d42","status":403,"code":"FORBIDDEN"}}
+{"seq":61,"id":"AUTHZ-VA09","title":"读者甲调用管理员接口被拒：读取他人空间授权","actor":null,"status":"PASS","durationMs":5,"evidence":{"path":"/users/53178f9c-0698-4ec9-9402-3b25be559d42/space-memberships","status":403,"code":"FORBIDDEN"}}
+{"seq":62,"id":"AUTHZ-VA10","title":"读者甲调用管理员接口被拒：覆盖他人空间授权","actor":null,"status":"PASS","durationMs":10,"evidence":{"path":"/users/53178f9c-0698-4ec9-9402-3b25be559d42/space-memberships","status":403,"code":"FORBIDDEN"}}
+{"seq":63,"id":"AUTHZ-VA11","title":"读者甲调用管理员接口被拒：审核发布申请","actor":null,"status":"PASS","durationMs":8,"evidence":{"path":"/publish-requests/4e9535bb-e4cc-43c1-b0f4-b13ead98b257/decision","status":403,"code":"FORBIDDEN"}}
+{"seq":64,"id":"AUTHZ-VA12","title":"读者甲调用管理员接口被拒：撤回当前发布","actor":null,"status":"PASS","durationMs":11,"evidence":{"path":"/spaces/718cc18d-12ea-4ad5-b5a2-f5ac32899db0/withdrawals","status":403,"code":"FORBIDDEN"}}
+{"seq":65,"id":"AUTHZ-VA13","title":"读者甲调用管理员接口被拒：创建助手","actor":null,"status":"PASS","durationMs":8,"evidence":{"path":"/assistants","status":403,"code":"FORBIDDEN"}}
+{"seq":66,"id":"AUTHZ-VA14","title":"读者甲调用管理员接口被拒：以管理模式读取助手","actor":null,"status":"PASS","durationMs":3,"evidence":{"path":"/assistants?management=true","status":403,"code":"FORBIDDEN"}}
+{"seq":67,"id":"AUTHZ-VA15","title":"读者甲调用管理员接口被拒：读取全员用量排行","actor":null,"status":"PASS","durationMs":4,"evidence":{"path":"/usage/ranking?period=DAY&date=2026-11-30","status":403,"code":"FORBIDDEN"}}
+{"seq":68,"id":"AUTHZ-VA16","title":"读者甲调用管理员接口被拒：读取全员空间用量","actor":null,"status":"PASS","durationMs":3,"evidence":{"path":"/usage/spaces?period=DAY&date=2026-11-30","status":403,"code":"FORBIDDEN"}}
+{"seq":69,"id":"AUTHZ-VA17","title":"读者甲调用管理员接口被拒：读取全员用量汇总","actor":null,"status":"PASS","durationMs":4,"evidence":{"path":"/usage?period=DAY&date=2026-11-30&allUsers=true","status":403,"code":"FORBIDDEN"}}
+{"seq":70,"id":"AUTHZ-VA18","title":"读者甲调用管理员接口被拒：新增模型配置","actor":null,"status":"PASS","durationMs":7,"evidence":{"path":"/model-configs","status":403,"code":"FORBIDDEN"}}
+{"seq":71,"id":"AUTHZ-VM01","title":"维护者调用管理员接口被拒：读取用户列表","actor":null,"status":"PASS","durationMs":4,"evidence":{"path":"/users","status":403,"code":"FORBIDDEN"}}
+{"seq":72,"id":"AUTHZ-VM02","title":"维护者调用管理员接口被拒：创建本地账号","actor":null,"status":"PASS","durationMs":5,"evidence":{"path":"/users","status":403,"code":"FORBIDDEN"}}
+{"seq":73,"id":"AUTHZ-VM03","title":"维护者调用管理员接口被拒：修改他人启用状态与角色","actor":null,"status":"PASS","durationMs":9,"evidence":{"path":"/users/53178f9c-0698-4ec9-9402-3b25be559d42/access","status":403,"code":"FORBIDDEN"}}
+{"seq":74,"id":"AUTHZ-VM04","title":"维护者调用管理员接口被拒：重置他人密码","actor":null,"status":"PASS","durationMs":6,"evidence":{"path":"/users/53178f9c-0698-4ec9-9402-3b25be559d42/credential","status":403,"code":"FORBIDDEN"}}
+{"seq":75,"id":"AUTHZ-VM05","title":"维护者调用管理员接口被拒：读取全局设置","actor":null,"status":"PASS","durationMs":3,"evidence":{"path":"/settings/global","status":403,"code":"FORBIDDEN"}}
+{"seq":76,"id":"AUTHZ-VM06","title":"维护者调用管理员接口被拒：写入全局设置","actor":null,"status":"PASS","durationMs":5,"evidence":{"path":"/settings/global","status":403,"code":"FORBIDDEN"}}
+{"seq":77,"id":"AUTHZ-VM07","title":"维护者调用管理员接口被拒：读取空间成员","actor":null,"status":"PASS","durationMs":4,"evidence":{"path":"/spaces/718cc18d-12ea-4ad5-b5a2-f5ac32899db0/members","status":403,"code":"FORBIDDEN"}}
+{"seq":78,"id":"AUTHZ-VM08","title":"维护者调用管理员接口被拒：修改空间成员权限","actor":null,"status":"PASS","durationMs":8,"evidence":{"path":"/spaces/718cc18d-12ea-4ad5-b5a2-f5ac32899db0/members/53178f9c-0698-4ec9-9402-3b25be559d42","status":403,"code":"FORBIDDEN"}}
+{"seq":79,"id":"AUTHZ-VM09","title":"维护者调用管理员接口被拒：读取他人空间授权","actor":null,"status":"PASS","durationMs":2,"evidence":{"path":"/users/53178f9c-0698-4ec9-9402-3b25be559d42/space-memberships","status":403,"code":"FORBIDDEN"}}
+{"seq":80,"id":"AUTHZ-VM10","title":"维护者调用管理员接口被拒：覆盖他人空间授权","actor":null,"status":"PASS","durationMs":21,"evidence":{"path":"/users/53178f9c-0698-4ec9-9402-3b25be559d42/space-memberships","status":403,"code":"FORBIDDEN"}}
+{"seq":81,"id":"AUTHZ-VM11","title":"维护者调用管理员接口被拒：审核发布申请","actor":null,"status":"PASS","durationMs":6,"evidence":{"path":"/publish-requests/4e9535bb-e4cc-43c1-b0f4-b13ead98b257/decision","status":403,"code":"FORBIDDEN"}}
+{"seq":82,"id":"AUTHZ-VM12","title":"维护者调用管理员接口被拒：撤回当前发布","actor":null,"status":"PASS","durationMs":5,"evidence":{"path":"/spaces/718cc18d-12ea-4ad5-b5a2-f5ac32899db0/withdrawals","status":403,"code":"FORBIDDEN"}}
+{"seq":83,"id":"AUTHZ-VM13","title":"维护者调用管理员接口被拒：创建助手","actor":null,"status":"PASS","durationMs":6,"evidence":{"path":"/assistants","status":403,"code":"FORBIDDEN"}}
+{"seq":84,"id":"AUTHZ-VM14","title":"维护者调用管理员接口被拒：以管理模式读取助手","actor":null,"status":"PASS","durationMs":4,"evidence":{"path":"/assistants?management=true","status":403,"code":"FORBIDDEN"}}
+{"seq":85,"id":"AUTHZ-VM15","title":"维护者调用管理员接口被拒：读取全员用量排行","actor":null,"status":"PASS","durationMs":4,"evidence":{"path":"/usage/ranking?period=DAY&date=2026-11-30","status":403,"code":"FORBIDDEN"}}
+{"seq":86,"id":"AUTHZ-VM16","title":"维护者调用管理员接口被拒：读取全员空间用量","actor":null,"status":"PASS","durationMs":3,"evidence":{"path":"/usage/spaces?period=DAY&date=2026-11-30","status":403,"code":"FORBIDDEN"}}
+{"seq":87,"id":"AUTHZ-VM17","title":"维护者调用管理员接口被拒：读取全员用量汇总","actor":null,"status":"PASS","durationMs":4,"evidence":{"path":"/usage?period=DAY&date=2026-11-30&allUsers=true","status":403,"code":"FORBIDDEN"}}
+{"seq":88,"id":"AUTHZ-VM18","title":"维护者调用管理员接口被拒：新增模型配置","actor":null,"status":"PASS","durationMs":6,"evidence":{"path":"/model-configs","status":403,"code":"FORBIDDEN"}}
+{"seq":89,"id":"AUTHZ-M01","title":"读者甲上传文档","actor":null,"status":"PASS","durationMs":9,"evidence":{"path":"/spaces/718cc18d-12ea-4ad5-b5a2-f5ac32899db0/imports","status":403,"code":"FORBIDDEN"}}
+{"seq":90,"id":"AUTHZ-M02","title":"读者甲读取草稿","actor":null,"status":"PASS","durationMs":5,"evidence":{"path":"/spaces/718cc18d-12ea-4ad5-b5a2-f5ac32899db0/draft","status":403,"code":"FORBIDDEN"}}
+{"seq":91,"id":"AUTHZ-M03","title":"读者甲替换草稿","actor":null,"status":"PASS","durationMs":7,"evidence":{"path":"/spaces/718cc18d-12ea-4ad5-b5a2-f5ac32899db0/draft","status":428,"code":"IF_MATCH_REQUIRED"}}
+{"seq":92,"id":"AUTHZ-M04","title":"读者甲提交发布申请","actor":null,"status":"PASS","durationMs":6,"evidence":{"path":"/spaces/718cc18d-12ea-4ad5-b5a2-f5ac32899db0/publish-requests","status":428,"code":"IF_MATCH_REQUIRED"}}
+{"seq":93,"id":"AUTHZ-M05","title":"读者甲触发重建索引","actor":null,"status":"PASS","durationMs":6,"evidence":{"path":"/spaces/718cc18d-12ea-4ad5-b5a2-f5ac32899db0/reindex","status":403,"code":"FORBIDDEN"}}
+{"seq":94,"id":"AUTHZ-M07","title":"缺少 multipart 文件的导入请求应按参数错误返回 400（当前 500，缺陷候选）","actor":null,"status":"WARN","durationMs":7,"error":"readerA POST /spaces/718cc18d-12ea-4ad5-b5a2-f5ac32899db0/imports HTTP 500 code=INTERNAL_ERROR requestId=859b776f-98cd-4b3b-ac4d-259c470c008c\n\n500 !== 400\n"}
+{"seq":95,"id":"AUTHZ-M06","title":"维护者审核自己空间的申请也会被拒（不能既提交又审核）","actor":null,"status":"PASS","durationMs":8,"evidence":{"requestId":"4e9535bb-e4cc-43c1-b0f4-b13ead98b257"}}
+{"seq":96,"id":"AUTHZ-V19","title":"读者甲无 canCreateSpace，创建空间被拒","actor":null,"status":"PASS","durationMs":6,"evidence":{"code":"FORBIDDEN"}}
+{"seq":97,"id":"AUTHZ-V20","title":"维护者同样没有 canCreateSpace，创建空间被拒","actor":null,"status":"PASS","durationMs":5,"evidence":{"code":"FORBIDDEN"}}
+{"seq":98,"id":"AUTHZ-V21","title":"被授予 canCreateSpace 的用户可以创建空间，并成为所有者","actor":null,"status":"PASS","durationMs":14,"evidence":{"spaceId":"d88d6e83-50c6-4120-b2ca-1f1f38ab9df4","name":"创建权限验证 a9d2cf"}}
+{"seq":99,"id":"AUTHZ-V22","title":"管理员读取管理侧全量数据：用户、设置、助手、排行、成员","actor":null,"status":"PASS","durationMs":51,"evidence":{"users":1,"members":4}}
+{"seq":100,"id":"AUTHZ-V23","title":"发布申请列表的数据范围：维护者只看到自己提交的申请","actor":null,"status":"PASS","durationMs":58,"evidence":{"ownTotal":4,"adminTotal":112}}
+{"seq":101,"id":"AUTHZ-H01","title":"读者乙读取未授权空间详情","actor":null,"status":"PASS","durationMs":5,"evidence":{"path":"/spaces/194046ac-d012-4fd0-a1b1-351eebc9944d","status":404,"code":"RESOURCE_NOT_FOUND"}}
+{"seq":102,"id":"AUTHZ-H02","title":"读者乙检索未授权空间","actor":null,"status":"PASS","durationMs":3,"evidence":{"path":"/spaces/194046ac-d012-4fd0-a1b1-351eebc9944d/search?q=873","status":404,"code":"RESOURCE_NOT_FOUND"}}
+{"seq":103,"id":"AUTHZ-H03","title":"读者乙读取未授权空间草稿","actor":null,"status":"PASS","durationMs":4,"evidence":{"path":"/spaces/194046ac-d012-4fd0-a1b1-351eebc9944d/draft","status":403,"code":"FORBIDDEN"}}
+{"seq":104,"id":"AUTHZ-H04","title":"读者乙读取未授权文档预览","actor":null,"status":"PASS","durationMs":3,"evidence":{"path":"/spaces/194046ac-d012-4fd0-a1b1-351eebc9944d/documents/0f173e7a-0790-4be8-be5e-d088168f8d49","status":404,"code":"RESOURCE_NOT_FOUND"}}
+{"seq":105,"id":"AUTHZ-H05","title":"读者乙读取未授权发布申请","actor":null,"status":"PASS","durationMs":4,"evidence":{"path":"/publish-requests/9666f46b-db48-41c4-af0d-c7714f634924","status":404,"code":"RESOURCE_NOT_FOUND"}}
+{"seq":106,"id":"AUTHZ-H06","title":"读者乙读取未授权申请的冻结文档","actor":null,"status":"PASS","durationMs":5,"evidence":{"path":"/publish-requests/9666f46b-db48-41c4-af0d-c7714f634924/documents/0f173e7a-0790-4be8-be5e-d088168f8d49","status":404,"code":"RESOURCE_NOT_FOUND"}}
+{"seq":107,"id":"AUTHZ-H07","title":"读者乙用差旅空间路径套取受限文档（空间与文档不匹配）","actor":null,"status":"PASS","durationMs":4,"evidence":{"path":"/spaces/718cc18d-12ea-4ad5-b5a2-f5ac32899db0/documents/0f173e7a-0790-4be8-be5e-d088168f8d49","status":404,"code":"RESOURCE_NOT_FOUND"}}
+{"seq":108,"id":"AUTHZ-H08","title":"维护者读取未授权空间详情","actor":null,"status":"PASS","durationMs":3,"evidence":{"path":"/spaces/194046ac-d012-4fd0-a1b1-351eebc9944d","status":404,"code":"RESOURCE_NOT_FOUND"}}
+{"seq":109,"id":"AUTHZ-H09","title":"维护者读取未授权空间草稿","actor":null,"status":"PASS","durationMs":4,"evidence":{"path":"/spaces/194046ac-d012-4fd0-a1b1-351eebc9944d/draft","status":403,"code":"FORBIDDEN"}}
+{"seq":110,"id":"AUTHZ-H10","title":"维护者读取未授权空间发布申请列表","actor":null,"status":"PASS","durationMs":4,"evidence":{"path":"/spaces/194046ac-d012-4fd0-a1b1-351eebc9944d/publish-requests","status":403,"code":"FORBIDDEN"}}
+{"seq":111,"id":"AUTHZ-H11","title":"范围外读者读取差旅空间","actor":null,"status":"PASS","durationMs":3,"evidence":{"path":"/spaces/718cc18d-12ea-4ad5-b5a2-f5ac32899db0","status":404,"code":"RESOURCE_NOT_FOUND"}}
+{"seq":112,"id":"AUTHZ-H12","title":"范围外读者预览差旅文档","actor":null,"status":"PASS","durationMs":3,"evidence":{"path":"/spaces/718cc18d-12ea-4ad5-b5a2-f5ac32899db0/documents/f3f161b3-e6d2-44c6-b628-b4e681788661","status":404,"code":"RESOURCE_NOT_FOUND"}}
+{"seq":113,"id":"AUTHZ-H13","title":"读者乙下载未授权空间的原件被拒且不泄露字节","actor":null,"status":"PASS","durationMs":9,"evidence":{"status":404}}
+{"seq":114,"id":"AUTHZ-H14","title":"范围外读者下载差旅原件被拒","actor":null,"status":"PASS","durationMs":3,"evidence":{"status":404}}
+{"seq":115,"id":"AUTHZ-H15","title":"非法与不存在的空间 ID：400 与 404 分得清，且不落 500","actor":null,"status":"PASS","durationMs":6,"evidence":{"malformed":400,"missing":404}}
+{"seq":116,"id":"AUTHZ-H16","title":"读者尝试读取他人会话与问题（会话按本人隔离，管理员也不例外）","actor":null,"status":"PASS","durationMs":19,"evidence":{"conversationId":"aa91c5cb-0777-4b90-8e38-8869a5d25da7","questionId":"c4ff5309-cde1-48ab-9dde-c669427a5240"}}
+{"seq":117,"id":"AUTHZ-H17","title":"读者读取他人答案里的引用被拒（引用 ID 不是访问凭证）","actor":null,"status":"PASS","durationMs":41,"evidence":{"citationId":"926e7331-d9a4-4638-9641-f3e75c03a477"}}
+{"seq":118,"id":"AUTHZ-H18","title":"助手绑定不授予权限：读者看到的绑定只保留自己有权限的空间","actor":null,"status":"PASS","durationMs":60,"evidence":{"readerBindings":["差旅报销政策 988394"],"adminBindings":["差旅报销政策 988394","海外驻点例外 988394"]}}
+{"seq":119,"id":"AUTHZ-H19","title":"显式指定越权检索范围在受理阶段即被拒绝","actor":null,"status":"PASS","durationMs":7,"evidence":{"status":404}}
+{"seq":120,"id":"AUTHZ-H20","title":"普通用户不能使用 draft/latest 内容来源（published 允许）","actor":null,"status":"PASS","durationMs":23,"evidence":{"readerStatus":422,"readerSource":"PUBLISHED","adminSource":"DRAFT"}}
+{"seq":121,"id":"AUTHZ-S01","title":"匿名访问业务接口统一 401，并返回 problem+json","actor":null,"status":"PASS","durationMs":13,"evidence":{"checked":4}}
+{"seq":122,"id":"AUTHZ-S02","title":"匿名写请求先过 CSRF：无令牌 403，带令牌仍 401","actor":null,"status":"PASS","durationMs":10,"evidence":{"noToken":403,"withToken":401}}
+{"seq":123,"id":"AUTHZ-S03","title":"已登录用户缺少或伪造 CSRF 令牌的写请求被拒","actor":null,"status":"PASS","durationMs":5,"evidence":{"noToken":403,"forged":403}}
+{"seq":124,"id":"AUTHZ-S04","title":"停用账号后既有会话立即失去访问权限，重新登录同样被拒","actor":null,"status":"PASS","durationMs":137,"evidence":{"userId":"fc6f83b2-5553-4687-91e8-ae31aeb1da71","blocked":403}}
+{"seq":125,"id":"AUTHZ-S05","title":"登出后会话立即失效，受保护接口回到 401","actor":null,"status":"PASS","durationMs":154,"evidence":{"logout":204}}
+{"seq":126,"id":"AUTHZ-S06","title":"登录失败与验证码错误返回稳定错误码，且不区分账号是否存在","actor":null,"status":"PASS","durationMs":122,"evidence":{"wrongCaptcha":400,"reused":400,"badPassword":401,"unknownUser":401}}
+{"seq":127,"id":"AUTHZ-S07","title":"非法路径与非法 UUID 参数被参数层拦下（400），不落到 500","actor":null,"status":"PASS","durationMs":13,"evidence":[{"path":"/spaces/7a2542c1-ed51-46f0-93e5-7b9e6641010c/documents/not-a-uuid","status":400},{"path":"/publish-requests/not-a-uuid","status":400},{"path":"/conversations/95f55917-4c4b-479a-831d-95db7a5ad061/messages/extra","status":404}]}
+{"seq":128,"id":"AUTHZ-S08","title":"UUID 形状校验：合法 UUID 才会进入业务查询","actor":null,"status":"PASS","durationMs":3,"evidence":{"status":404}}
+{"seq":129,"id":"AUTHZ-R01","title":"撤权前：读者甲可以直接读取该空间并检索到正文","actor":null,"status":"PASS","durationMs":13,"evidence":{"status":"READY","items":1}}
+{"seq":130,"id":"AUTHZ-R02","title":"管理员撤销空间读取权限（canRead/canMaintain 全 false）","actor":null,"status":"PASS","durationMs":8,"evidence":{"canRead":false}}
+{"seq":131,"id":"AUTHZ-R03","title":"撤权后空间与检索立即不可见（404，不泄露存在性）","actor":null,"status":"PASS","durationMs":8,"evidence":{"status":404}}
+{"seq":132,"id":"AUTHZ-R04","title":"撤权后历史答案不返回受限原文，依赖段被屏蔽","actor":null,"status":"PASS","durationMs":37,"evidence":{"masked":1,"visible":0}}
+{"seq":133,"id":"AUTHZ-R05","title":"撤权后旧引用与原件访问被拒","actor":null,"status":"PASS","durationMs":40,"evidence":{"citationId":"30d95275-4466-4d00-815b-a9f6f993fe0c"}}
+{"seq":134,"id":"AUTHZ-R06","title":"管理员不受撤权影响，仍可检索到该空间内容","actor":null,"status":"PASS","durationMs":7,"evidence":{"items":1}}
+{"seq":135,"id":"AUTHZ-W01","title":"撤回前：读者甲的检索与预览都可读","actor":null,"status":"PASS","durationMs":12,"evidence":{"contentSource":"PUBLISHED"}}
+{"seq":136,"id":"AUTHZ-W02","title":"管理员撤回发布：返回新代次，当前发布指针清空","actor":null,"status":"PASS","durationMs":20,"evidence":{"epoch":2,"publicationId":"9ca14057-eeea-4516-ac64-9036319a5a71"}}
+{"seq":137,"id":"AUTHZ-W03","title":"用旧发布 ID 再次撤回返回 409（乐观并发保护）","actor":null,"status":"PASS","durationMs":8,"evidence":{"status":409}}
+{"seq":138,"id":"AUTHZ-W04","title":"撤回后普通读者检索与预览均为 404","actor":null,"status":"PASS","durationMs":8,"evidence":{"status":404}}
+{"seq":139,"id":"AUTHZ-W05","title":"撤回后旧引用与原文下载被拒","actor":null,"status":"PASS","durationMs":41,"evidence":{"citationId":"358dd13d-5dfb-416e-96a4-d93b2c3b9217"}}
+{"seq":140,"id":"AUTHZ-W06","title":"撤回后历史答案的依赖段被屏蔽，不再显示原文","actor":null,"status":"PASS","durationMs":10,"evidence":{"masked":1}}
+{"seq":141,"id":"AUTHZ-W07","title":"管理员可用 source=latest 读取已撤回快照，内容来源标记为 WITHDRAWN","actor":null,"status":"PASS","durationMs":5,"evidence":{"contentSource":"WITHDRAWN","items":1}}
+{"seq":142,"id":"AUTHZ-W08","title":"撤回后只读文档清单：读者 404，管理员得到空清单","actor":null,"status":"PASS","durationMs":7,"evidence":{"reader":404,"adminTotal":0}}
