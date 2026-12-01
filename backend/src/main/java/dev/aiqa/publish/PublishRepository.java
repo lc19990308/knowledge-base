@@ -223,6 +223,39 @@ public class PublishRepository {
         .param("id", spaceId).query(UUID.class).optional();
   }
 
+  /** 当前发布对应的冻结快照；发布指针存在但快照缺失时返回空，读取方按空清单处理。 */
+  public Optional<UUID> snapshotOfPublication(UUID publicationId) {
+    return jdbc.sql("SELECT snapshot_id FROM space_publication WHERE id = :id")
+        .param("id", publicationId).query(UUID.class).optional();
+  }
+
+  /** 快照内文档清单：只读成员在知识库看到的就是这份，字段与预览接口保持一致。 */
+  public record PublishedDocument(
+      UUID documentVersionId,
+      String name,
+      String parseState,
+      String policyState,
+      java.time.LocalDate effectiveFrom,
+      java.time.LocalDate effectiveUntil,
+      int versionNumber,
+      long sizeBytes,
+      String mediaType) {}
+
+  public List<PublishedDocument> publishedDocuments(UUID spaceId, UUID snapshotId) {
+    return jdbc.sql(
+            """
+            SELECT d.document_version_id, v.display_filename AS name, v.parse_state, v.media_type,
+                   v.size_bytes, v.version_number,
+                   d.policy_state, d.effective_from, d.effective_until
+            FROM space_snapshot_document d
+            JOIN document_version v ON v.id = d.document_version_id AND v.space_id = d.space_id
+            WHERE d.space_id = :space AND d.snapshot_id = :snapshot
+            ORDER BY v.display_filename, v.version_number, v.id
+            """)
+        .param("space", spaceId).param("snapshot", snapshotId)
+        .query(PublishedDocument.class).list();
+  }
+
   public long epoch(UUID spaceId) {
     return jdbc.sql("SELECT publication_epoch FROM space WHERE id = :id")
         .param("id", spaceId).query(Long.class).single();

@@ -58,6 +58,48 @@ public final class EvidenceSupport {
 
   private EvidenceSupport() {}
 
+  /**
+   * 证据里是否出现「问题实词 + 数字」的近距离共现。
+   *
+   * <p>判定模型偶尔漏读表格行（例如只看台账里的宁波、合肥、宜昌，没看到同一份标准表里的北京 680）。
+   * 这里用一条确定性规则兜底：实词被肯定命中，且前后 24 字内出现数字，说明证据给出了该项的数值，
+   * 可以放行；纯无关主题的问题不会同时命中实词与数字，仍然拒答。
+   */
+  public static boolean hasNumericSupport(List<Candidate> candidates, List<String> tokens) {
+    List<String> terms = contentTerms(tokens);
+    if (terms.isEmpty()) {
+      return false;
+    }
+    for (Candidate candidate : candidates) {
+      String text = candidate.text();
+      if (text == null || text.isBlank()) {
+        continue;
+      }
+      text = stripQuoted(text);
+      for (String term : terms) {
+        int from = 0;
+        while (true) {
+          int at = text.indexOf(term, from);
+          if (at < 0) {
+            break;
+          }
+          if (!negated(text, at)) {
+            int start = Math.max(0, at - NUMERIC_WINDOW);
+            int end = Math.min(text.length(), at + term.length() + NUMERIC_WINDOW);
+            if (text.substring(start, end).chars().anyMatch(Character::isDigit)) {
+              return true;
+            }
+          }
+          from = at + term.length();
+        }
+      }
+    }
+    return false;
+  }
+
+  /** 实词与数字的距离上限：表格行通常在同一行内，跨行不算。 */
+  private static final int NUMERIC_WINDOW = 24;
+
   /** 一个候选证据：文档名用于估算词的稀有度，正文用于判断是否被肯定命中。 */
   public record Candidate(String documentName, String text) {}
 

@@ -46,7 +46,27 @@ public class ModelRelevanceJudge implements RelevanceJudge {
       资料只以否定形式提到该对象（如"不含早餐"）而问题问的是它的具体额度。
       判定为 true 的情况：资料直接给出条款或数值；资料明确说明某项"待核实/待生效/讨论稿"——
       这类仍是有依据的，回答应说明其状态，而不是拒答。
+      同义表述按同一对象处理：例如"报销上限/住宿限额/一晚最多能报多少/住宿标准"都指向住宿限额条款，
+      "几天内交单/报销期限/多久内提交"都指向报销时限条款；资料给出对应数值或期限即判 true，
+      不要因为问法与原文措辞不同就判 false。
+      判定前逐条核对每个编号的资料，表格要按行读：例如"| A 档 | 北京、上海、深圳、广州 | 680 |"
+      说明北京住宿限额 680，问北京住宿额度时应判 true；其它编号里出现别的城市，不代表没有北京，
+      只要有一个编号给出问题对象对应的数值或期限，就判 true。
       只输出一行 JSON，不要解释：{"sufficient":true,"reason":"不超过40字"}
+      """;
+
+  /**
+   * 判定为 false 后的复核：只要求模型逐条找出一句原文。
+   *
+   * <p>判定模型偶尔会漏读表格里的一行（例如只看台账里的几个城市），直接采信会误拒正常问题。
+   * 复核要求它给出原文片段，再用「片段是否真实出现在证据里 + 是否带数字」做落地校验，
+   * 校验不过就不改变原判定，不会因为模型编造理由而放行。
+   */
+  static final String RECHECK_PROMPT =
+      """
+      从「资料」里找出能直接回答问题的一句话原文（表格按行读，逐条检查每个编号）。
+      找不到任何直接依据时输出空字符串。
+      只输出一行 JSON，不要解释：{"quote":"原文片段"}
       """;
 
   private final Environment environment;
@@ -109,7 +129,16 @@ public class ModelRelevanceJudge implements RelevanceJudge {
       if (response.statusCode() / 100 != 2) {
         return counted(unavailable("HTTP " + response.statusCode()));
       }
-      return counted(parse(response.body(), model.protocol()));
+      Verdict verdict = counted(parse(response.body(), model.protocol()));
+      if (verdict.available() && !verdict.sufficient()) {
+        String quote = groundedQuote(model, question, evidenceTexts);
+        if (quote != null) {
+          meters.counter("aiqa.relevance.recheck_hit").increment();
+          log.info("判定复核命中：{}", abbreviate(quote, 40));
+          return new Verdict(true, true, "复核命中原文：" + abbreviate(quote, 40), null, null);
+        }
+      }
+      return verdict;
     } catch (RuntimeException | java.io.IOException | InterruptedException ex) {
       if (ex instanceof InterruptedException) {
         Thread.currentThread().interrupt();
@@ -149,12 +178,17 @@ public class ModelRelevanceJudge implements RelevanceJudge {
   }
 
   private String payload(Model model, String user) {
+    return payload(model, SYSTEM_PROMPT, user);
+  }
+
+  /** 把判定/复核请求组装成网关需要的最小 JSON 请求体。 */
+  private String payload(Model model, String system, String user) {
     Map<String, Object> body;
     if ("anthropic".equals(model.protocol())) {
       body = Map.of(
           "model", model.modelName(),
           "max_tokens", 200,
-          "system", SYSTEM_PROMPT,
+          "system", system,
           "messages", List.of(Map.of("role", "user", "content", user)));
     } else {
       body = Map.of(
@@ -162,10 +196,68 @@ public class ModelRelevanceJudge implements RelevanceJudge {
           "temperature", 0,
           "max_tokens", 200,
           "messages", List.of(
-              Map.of("role", "system", "content", SYSTEM_PROMPT),
+              Map.of("role", "system", "content", system),
               Map.of("role", "user", "content", user)));
     }
     return mapper.writeValueAsString(body);
+  }
+
+  /**
+   * 让模型从证据里引用一句原文，并校验这句确实出现在证据中且带数字。
+   * 任何一步不成立都返回 null，保持原判定不变。
+   */
+  private String groundedQuote(Model model, String question, List<String> evidenceTexts) {
+    try {
+      String prompt = userPrompt(question, evidenceTexts);
+      HttpRequest.Builder builder = HttpRequest.newBuilder(URI.create(askEndpoint(model)))
+          .timeout(timeout)
+          .header("Content-Type", "application/json")
+          .POST(HttpRequest.BodyPublishers.ofString(payload(model, RECHECK_PROMPT, prompt)));
+      if ("anthropic".equals(model.protocol())) {
+        builder.header("x-api-key", credential(model.credentialRef()))
+            .header("anthropic-version", "2023-06-01");
+      } else {
+        builder.header("Authorization", "Bearer " + credential(model.credentialRef()));
+      }
+      HttpResponse<String> response = http.send(builder.build(), HttpResponse.BodyHandlers.ofString());
+      if (response.statusCode() / 100 != 2) {
+        return null;
+      }
+      String content;
+      JsonNode root = mapper.readTree(response.body());
+      if ("anthropic".equals(model.protocol())) {
+        content = root.path("content").path(0).path("text").asText("");
+      } else {
+        content = root.path("choices").path(0).path("message").path("content").asText("");
+      }
+      String json = jsonObject(content);
+      if (json == null) {
+        return null;
+      }
+      String quote = mapper.readTree(json).path("quote").asText("").strip();
+      if (quote.length() < 8 || quote.chars().noneMatch(Character::isDigit)) {
+        log.info("判定复核未命中：引用为空或不含数字：{}", abbreviate(quote, 60));
+        return null;
+      }
+      String flatQuote = quote.replaceAll("\\s+", "");
+      boolean grounded = evidenceTexts.stream()
+          .map(text -> text.replaceAll("\\s+", ""))
+          .anyMatch(text -> text.contains(flatQuote));
+      if (!grounded) {
+        log.info("判定复核未命中：引用不在证据里：{}", abbreviate(quote, 60));
+      }
+      return grounded ? quote : null;
+    } catch (RuntimeException | java.io.IOException | InterruptedException ex) {
+      if (ex instanceof InterruptedException) {
+        Thread.currentThread().interrupt();
+      }
+      return null;
+    }
+  }
+
+  /** 日志里截断长文本。 */
+  private static String abbreviate(String text, int max) {
+    return text.length() <= max ? text : text.substring(0, max) + "…";
   }
 
   /** 问题 + 编号证据；证据按字符截断，避免判定请求比回答请求还大。 */
@@ -212,23 +304,36 @@ public class ModelRelevanceJudge implements RelevanceJudge {
       return null;
     }
     try {
-      JsonNode node = new ObjectMapper().readTree(json).path("sufficient");
-      if (node.isBoolean()) {
-        return node.asBoolean();
-      }
-      if (node.isTextual()) {
-        String value = node.asText().strip().toLowerCase(java.util.Locale.ROOT);
-        if (List.of("true", "yes", "是").contains(value)) {
-          return true;
-        }
-        if (List.of("false", "no", "否").contains(value)) {
-          return false;
+      JsonNode root = new ObjectMapper().readTree(json);
+      // 兼容模型把结论放进嵌套字段（data/result/verdict）的写法。
+      for (String key : List.of("sufficient", "is_sufficient", "sufficientEvidence",
+          "result", "verdict", "answer")) {
+        Boolean value = asBoolean(root.path(key));
+        if (value != null) {
+          return value;
         }
       }
-      return null;
+      return asBoolean(root.path("data").path("sufficient"));
     } catch (RuntimeException ex) {
       return null;
     }
+  }
+
+  /** 把 true/false、"是"/"否" 这类取值收敛成布尔，其它情况返回 null 表示无法判定。 */
+  private static Boolean asBoolean(JsonNode node) {
+    if (node.isBoolean()) {
+      return node.asBoolean();
+    }
+    if (node.isTextual()) {
+      String value = node.asText().strip().toLowerCase(java.util.Locale.ROOT);
+      if (List.of("true", "yes", "是").contains(value)) {
+        return true;
+      }
+      if (List.of("false", "no", "否").contains(value)) {
+        return false;
+      }
+    }
+    return null;
   }
 
   private static String readReason(String content) {

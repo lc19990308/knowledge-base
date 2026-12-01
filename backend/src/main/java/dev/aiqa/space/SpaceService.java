@@ -60,6 +60,21 @@ public class SpaceService {
   }
 
   /**
+   * 只读文档清单入口：普通成员必须是「成员 + 当前已发布」，与检索、预览同一口径，
+   * 未发布或已撤回一律 404；系统管理员可读任意空间，未发布时由调用方返回空清单。
+   */
+  public SpaceRepository.SpaceRow requireDocumentsVisible(AppUser user, UUID spaceId) {
+    SpaceRepository.SpaceRow space = requireVisible(user, spaceId);
+    if (user.isSystemAdmin()) {
+      return space;
+    }
+    if (!space.isReadable()) {
+      throw ApiException.notFound();
+    }
+    return space;
+  }
+
+  /**
    * 检索入口：普通用户仍是「成员 + 当前已发布」；系统管理员只校验空间存在，
    * 未发布与已撤回的空间也可检索，具体内容来源由 SearchService 解析。
    */
@@ -76,6 +91,11 @@ public class SpaceService {
 
   public SpaceRepository.SpaceRow requireMaintain(UUID spaceId, UUID userId) {
     SpaceRepository.SpaceRow space = require(spaceId, userId);
+    // 非成员（非管理员）连读取权限都没有：按「空间不存在」处理，避免泄露存在性；
+    // 成员但只有读取权限时才是 403。
+    if (!space.canRead() && !space.canMaintain()) {
+      throw ApiException.notFound();
+    }
     if (!space.canMaintain()) {
       throw ApiException.forbidden();
     }

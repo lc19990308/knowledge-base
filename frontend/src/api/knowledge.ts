@@ -216,6 +216,34 @@ export function getSpace(
   return request<Space>(`/api/v1/spaces/${spaceId}`, { signal })
 }
 
+/** 当前发布快照内的文档：只读成员在知识库「文档列表」里看到的就是这份。 */
+export interface SpaceDocument {
+  documentVersionId: string
+  name: string
+  status: DocumentPreview['status']
+  policyState: 'EFFECTIVE' | 'EXPIRED' | 'UNKNOWN'
+  effectiveFrom: string | null
+  effectiveUntil: string | null
+  versionNumber: number
+  sizeBytes: number
+  mediaType: string | null
+}
+
+export interface SpaceDocumentList {
+  items: SpaceDocument[]
+  total: number
+}
+
+/** 只读文档清单：未发布/已撤回空间对普通成员返回 404，与检索、预览同一口径。 */
+export function listSpaceDocuments(
+  spaceId: string,
+  signal?: AbortSignal,
+): Promise<SpaceDocumentList> {
+  return request<SpaceDocumentList>(`/api/v1/spaces/${spaceId}/documents`, {
+    signal,
+  })
+}
+
 export type PolicyValidity = 'EFFECTIVE' | 'EXPIRED' | 'UNCERTAIN'
 
 export interface SearchHit {

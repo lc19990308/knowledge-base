@@ -1,0 +1,59 @@
+{
+  "runId": "988394",
+  "baseURL": "http://localhost:5173",
+  "startedAt": "2026-11-30T07:42:49.366Z",
+  "finishedAt": "2026-11-30T07:45:40.141Z",
+  "durationMs": 170775,
+  "total": 142,
+  "passed": 139,
+  "warned": 3,
+  "failed": 0,
+  "interrupted": null,
+  "failures": [],
+  "warnings": [
+    {
+      "id": "KB-21",
+      "title": "草稿条目缺少 policyState 时按契约返回 422（当前实现返回 500，缺陷候选）",
+      "error": "maint PUT /spaces/718cc18d-12ea-4ad5-b5a2-f5ac32899db0/draft HTTP 500 code=INTERNAL_ERROR requestId=9b8f8f1b-9415-4ec6-a96b-448e3cf8607b\n\n500 !== 422\n"
+    },
+    {
+      "id": "QA-03",
+      "title": "跨文档组合题：同时给出 15 个工作日与 460 元，各带依据",
+      "error": "组合题应包含报销时限：暂时无法确认回答依据，请稍后重试。"
+    },
+    {
+      "id": "AUTHZ-M07",
+      "title": "缺少 multipart 文件的导入请求应按参数错误返回 400（当前 500，缺陷候选）",
+      "error": "readerA POST /spaces/718cc18d-12ea-4ad5-b5a2-f5ac32899db0/imports HTTP 500 code=INTERNAL_ERROR requestId=859b776f-98cd-4b3b-ac4d-259c470c008c\n\n500 !== 400\n"
+    }
+  ],
+  "seed": {
+    "spaces": [
+      "normal",
+      "restricted",
+      "archived",
+      "revoke",
+      "withdraw",
+      "unpublished",
+      "boundaries",
+      "versioned",
+      "created"
+    ],
+    "documents": 13,
+    "assistants": [
+      "travel",
+      "station",
+      "revoke",
+      "withdraw"
+    ],
+    "users": [
+      "admin",
+      "maint",
+      "readerA",
+      "readerB",
+      "outsider",
+      "temp",
+      "creator"
+    ]
+  }
+}

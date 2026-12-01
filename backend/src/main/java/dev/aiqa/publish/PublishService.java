@@ -133,6 +133,16 @@ public class PublishService {
     return publishes.snapshotEntries(spaceId, snapshotId);
   }
 
+  /** 当前发布快照的文档清单（只读成员可见），与快照条目同源。 */
+  public java.util.List<PublishRepository.PublishedDocument> publishedDocuments(
+      UUID spaceId, UUID snapshotId) {
+    return publishes.publishedDocuments(spaceId, snapshotId);
+  }
+
+  public java.util.Optional<UUID> snapshotOfPublication(UUID publicationId) {
+    return publishes.snapshotOfPublication(publicationId);
+  }
+
   public List<PublishRepository.SnapshotEntry> snapshot(AppUser user, UUID requestId) {
     PublishRepository.Request request = get(user, requestId);
     return publishes.snapshotEntries(request.spaceId(), request.snapshotId());

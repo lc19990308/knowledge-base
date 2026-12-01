@@ -143,6 +143,9 @@ public abstract class GatewayAnswerModel implements AnswerModel {
     if (!hasReferencesPlaceholder) {
       rendered += "\n\n可用证据（必须只依据以下资料，按编号引用）：\n" + references.toString().stripTrailing();
     }
+    // 表格类证据容易被模型整体略过：明确要求逐行核对，避免"表里列了别的城市"被判成缺少所问城市。
+    rendered += "\n\n读表要求：证据中的表格请逐行读取，逐个核对问题涉及的城市/档位；"
+        + "同一张表里出现其他城市，不代表缺少所问城市的数据。";
     if (!hasValidityPlaceholder) {
       rendered += "\n\n证据有效性：\n" + validity.toString().stripTrailing();
     }

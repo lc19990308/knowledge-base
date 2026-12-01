@@ -100,8 +100,10 @@ public class DraftService {
       if (documents.find(spaceId, entry.documentVersionId()).isEmpty()) {
         throw ApiException.notFound();
       }
-      if (!List.of("EFFECTIVE", "EXPIRED", "UNKNOWN").contains(entry.policyState())) {
-        throw ApiException.invalid("policyState 非法");
+      // 缺字段时 contains(null) 会抛 NPE（ImmutableCollections），必须先判空再校验取值。
+      if (entry.policyState() == null
+          || !List.of("EFFECTIVE", "EXPIRED", "UNKNOWN").contains(entry.policyState())) {
+        throw ApiException.invalid("policyState 必填且只能是 EFFECTIVE/EXPIRED/UNKNOWN");
       }
       if (entry.effectiveFrom() != null && entry.effectiveUntil() != null
           && !entry.effectiveFrom().isBefore(entry.effectiveUntil())) {
