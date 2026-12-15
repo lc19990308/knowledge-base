@@ -21,16 +21,28 @@ public interface RelevanceJudge {
    * @param sufficient 是否足以支撑回答
    * @param available 判定是否真正执行（false 表示跳过或失败）
    * @param reason 便于日志与测试的简短原因，不直接展示给用户
+   * @param order 可选的证据排序（1 起序号，对应本次发送的证据列表）；空表示不重排
    */
   record Verdict(
-      boolean sufficient, boolean available, String reason, Long inputTokens, Long outputTokens) {
+      boolean sufficient,
+      boolean available,
+      String reason,
+      Long inputTokens,
+      Long outputTokens,
+      List<Integer> order) {
+
+    /** 兼容不关心排序的调用方：order 缺省为空，行为与「不重排」一致。 */
+    public Verdict(
+        boolean sufficient, boolean available, String reason, Long inputTokens, Long outputTokens) {
+      this(sufficient, available, reason, inputTokens, outputTokens, List.of());
+    }
 
     public static Verdict pass(String reason) {
-      return new Verdict(true, true, reason, null, null);
+      return new Verdict(true, true, reason, null, null, List.of());
     }
 
     public static Verdict unavailable(String reason) {
-      return new Verdict(true, false, reason, null, null);
+      return new Verdict(true, false, reason, null, null, List.of());
     }
   }
 

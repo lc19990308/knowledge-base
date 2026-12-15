@@ -2,9 +2,14 @@ package dev.aiqa.answer;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
+import com.sun.net.httpserver.HttpServer;
 import io.micrometer.core.instrument.simple.SimpleMeterRegistry;
+import java.net.InetSocketAddress;
+import java.nio.charset.StandardCharsets;
 import java.time.Duration;
 import java.util.List;
+import java.util.concurrent.atomic.AtomicInteger;
+import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.Test;
 import org.springframework.mock.env.MockEnvironment;
 
@@ -12,6 +17,15 @@ import org.springframework.mock.env.MockEnvironment;
 class ModelRelevanceJudgeTest {
 
   private final MockEnvironment environment = new MockEnvironment();
+
+  private HttpServer server;
+
+  @AfterEach
+  void stopServer() {
+    if (server != null) {
+      server.stop(0);
+    }
+  }
 
   private ModelRelevanceJudge judge(String mode) {
     return judge(mode, "closed");
@@ -82,6 +96,86 @@ class ModelRelevanceJudgeTest {
   }
 
   @Test
+  void retriesOnceWhenGatewayReturnsServerError() throws Exception {
+    AtomicInteger calls = new AtomicInteger();
+    server = HttpServer.create(new InetSocketAddress("127.0.0.1", 0), 0);
+    server.createContext("/v1/chat/completions", exchange -> {
+      int hit = calls.incrementAndGet();
+      if (hit == 1) {
+        exchange.sendResponseHeaders(503, -1);
+        exchange.close();
+        return;
+      }
+      byte[] bytes = ("{\"choices\":[{\"message\":{\"content\":"
+          + "\"{\\\"sufficient\\\":true,\\\"reason\\\":\\\"重试后成功\\\"}\"}}]}")
+          .getBytes(StandardCharsets.UTF_8);
+      exchange.getResponseHeaders().set("Content-Type", "application/json");
+      exchange.sendResponseHeaders(200, bytes.length);
+      exchange.getResponseBody().write(bytes);
+      exchange.close();
+    });
+    server.start();
+
+    ModelRelevanceJudge judge = new ModelRelevanceJudge(
+        environment.withProperty("aiqa.model.credentials.vault_test", "test-key"),
+        new SimpleMeterRegistry(), "model", Duration.ofSeconds(5), "closed", 10, 800);
+    var verdict = judge.judge(
+        new RelevanceJudge.Model(
+            "openai_compatible", "http://127.0.0.1:" + server.getAddress().getPort() + "/v1",
+            "m", "vault:test"),
+        "问题", List.of("资料"));
+
+    // 一次 503 后重试命中，判定不再按「无依据」处理。
+    assertThat(verdict.available()).isTrue();
+    assertThat(verdict.sufficient()).isTrue();
+    assertThat(verdict.reason()).contains("重试后成功");
+    assertThat(calls.get()).isEqualTo(2);
+  }
+
+  @Test
+  void doesNotRetryClientErrors() throws Exception {
+    AtomicInteger calls = new AtomicInteger();
+    server = HttpServer.create(new InetSocketAddress("127.0.0.1", 0), 0);
+    server.createContext("/v1/chat/completions", exchange -> {
+      calls.incrementAndGet();
+      exchange.sendResponseHeaders(400, -1);
+      exchange.close();
+    });
+    server.start();
+
+    ModelRelevanceJudge judge = new ModelRelevanceJudge(
+        environment.withProperty("aiqa.model.credentials.vault_test", "test-key"),
+        new SimpleMeterRegistry(), "model", Duration.ofSeconds(5), "closed", 10, 800);
+    var verdict = judge.judge(
+        new RelevanceJudge.Model(
+            "openai_compatible", "http://127.0.0.1:" + server.getAddress().getPort() + "/v1",
+            "m", "vault:test"),
+        "问题", List.of("资料"));
+
+    assertThat(verdict.available()).isFalse();
+    assertThat(calls.get()).isEqualTo(1);
+  }
+
+  @Test
+  void parsesResponsesProtocolVerdictAndOrder() {
+    // Responses 协议：文本在 output[].content[].text（只认 message 项），用量是 input/output_tokens。
+    String body =
+        """
+        {"output":[
+           {"type":"reasoning","summary":[{"type":"summary_text","text":"先看资料"}]},
+           {"type":"message","content":[{"type":"output_text","text":"{\\"sufficient\\":true,\\"reason\\":\\"条款直接支持\\",\\"order\\":[2,1]}"}]}
+         ],
+         "usage":{"input_tokens":80,"output_tokens":20}}
+        """;
+    var verdict = judge("model").parse(body, "openai_responses");
+    assertThat(verdict.sufficient()).isTrue();
+    assertThat(verdict.reason()).contains("条款");
+    assertThat(verdict.order()).containsExactly(2, 1);
+    assertThat(verdict.inputTokens()).isEqualTo(80L);
+    assertThat(verdict.outputTokens()).isEqualTo(20L);
+  }
+
+  @Test
   void parsesAnthropicStyleVerdict() {
     String body =
         """
@@ -107,6 +201,39 @@ class ModelRelevanceJudgeTest {
         "{\"choices\":[{\"message\":{\"content\":\"我说不准\"}}]}", "openai_compatible");
     assertThat(verdict.sufficient()).isTrue();
     assertThat(verdict.available()).isFalse();
+  }
+
+  @Test
+  void parsesOptionalEvidenceOrderAndDropsInvalidIndexes() {
+    // 1 起序号；越界（0、99）与重复（2）丢弃，保留顺序不受影响。
+    String body =
+        """
+        {"choices":[{"message":{"content":"{\\"sufficient\\":true,\\"reason\\":\\"条款支持\\",\\"order\\":[3,1,99,0,2,3]}"}}]}
+        """;
+    var verdict = judge("model").parse(body, "openai_compatible");
+    assertThat(verdict.sufficient()).isTrue();
+    assertThat(verdict.order()).containsExactly(3, 1, 2);
+  }
+
+  @Test
+  void absentOrderMeansNoRerank() {
+    String body =
+        """
+        {"choices":[{"message":{"content":"{\\"sufficient\\":true,\\"reason\\":\\"条款支持\\"}"}}]}
+        """;
+    assertThat(judge("model").parse(body, "openai_compatible").order()).isEmpty();
+  }
+
+  @Test
+  void parsesOrderWhenModelAlsoPrintsReasoningText() {
+    // 真实网关常见输出：先写推理，再给 JSON，最后还可能补一句。旧实现（首个 { 到最后一个 }）会失败。
+    String body =
+        """
+        {"choices":[{"message":{"content":"资料1 直接给出 15 个工作日，资料3 无关。输出 {\\"sufficient\\":true,\\"reason\\":\\"资料1 直接支持\\",\\"order\\":[2,1,3]} 以上。"}}]}
+        """;
+    var verdict = judge("model").parse(body, "openai_compatible");
+    assertThat(verdict.sufficient()).isTrue();
+    assertThat(verdict.order()).containsExactly(2, 1, 3);
   }
 
   @Test

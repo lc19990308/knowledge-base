@@ -1,0 +1,131 @@
+{
+  "description": "纯词法检索回归的固定小语料题卡：不依赖模型与嵌入服务，题目的期望证据由「文件名 + 正文锚点」定位。",
+  "documents": [
+    "travel.md",
+    "lodging.md",
+    "leave.md",
+    "procurement.md",
+    "security.md"
+  ],
+  "cases": [
+    {
+      "id": "travel-deadline",
+      "question": "出差返程后多少工作日内提交报销申请？",
+      "expected": [
+        { "document": "travel.md", "anchor": "出差返程后十五个工作日内" }
+      ]
+    },
+    {
+      "id": "travel-cross-year",
+      "question": "跨年度差旅须在什么时间前完成报销？",
+      "expected": [
+        { "document": "travel.md", "anchor": "次年一月二十日前" }
+      ]
+    },
+    {
+      "id": "travel-large-approval",
+      "question": "单次差旅费用超过八千元需要谁审批？",
+      "expected": [
+        { "document": "travel.md", "anchor": "需经部门负责人与财务负责人双签" }
+      ]
+    },
+    {
+      "id": "travel-receipt",
+      "question": "报销票据缺一项会退回补正吗？",
+      "expected": [
+        { "document": "travel.md", "anchor": "缺一项退回补正" }
+      ]
+    },
+    {
+      "id": "lodging-first-tier",
+      "question": "北京住宿上限每晚多少元？",
+      "expected": [
+        { "document": "lodging.md", "anchor": "北京、上海、深圳、广州住宿上限为每晚六百八十元" }
+      ]
+    },
+    {
+      "id": "lodging-over-standard",
+      "question": "住宿超标部分由谁承担？",
+      "expected": [
+        { "document": "lodging.md", "anchor": "超标部分由个人承担" }
+      ]
+    },
+    {
+      "id": "lodging-meeting-hotel",
+      "question": "会议指定酒店导致超标如何报销？",
+      "expected": [
+        { "document": "lodging.md", "anchor": "凭会议通知按实报销" }
+      ]
+    },
+    {
+      "id": "leave-days",
+      "question": "入职满一年享有几天年假？",
+      "expected": [
+        { "document": "leave.md", "anchor": "入职满一年享有五天年假" }
+      ]
+    },
+    {
+      "id": "leave-carry-over",
+      "question": "当年未休年假可以延到什么时候？",
+      "expected": [
+        { "document": "leave.md", "anchor": "可延至次年三月三十一日" }
+      ]
+    },
+    {
+      "id": "leave-overtime-off",
+      "question": "加班调休须在多久内使用？",
+      "expected": [
+        { "document": "leave.md", "anchor": "六个月内使用" }
+      ]
+    },
+    {
+      "id": "leave-meal-allowance",
+      "question": "加班餐补标准是多少？",
+      "expected": [
+        { "document": "leave.md", "anchor": "每餐三十元" }
+      ]
+    },
+    {
+      "id": "procurement-tender",
+      "question": "单笔采购金额十万元以上必须公开招标吗？",
+      "expected": [
+        { "document": "procurement.md", "anchor": "十万元以上的须公开招标" }
+      ]
+    },
+    {
+      "id": "procurement-review",
+      "question": "对外合同评审时限是几个工作日？",
+      "expected": [
+        { "document": "procurement.md", "anchor": "评审时限五个工作日" }
+      ]
+    },
+    {
+      "id": "procurement-seal",
+      "question": "用印申请缺项会怎样？",
+      "expected": [
+        { "document": "procurement.md", "anchor": "缺项不予用印" }
+      ]
+    },
+    {
+      "id": "security-export",
+      "question": "单次数据导出超过一千条需要什么？",
+      "expected": [
+        { "document": "security.md", "anchor": "超过一千条需二次复核" }
+      ]
+    },
+    {
+      "id": "security-incident",
+      "question": "安全事件应在多久内上报？",
+      "expected": [
+        { "document": "security.md", "anchor": "发现后两小时内上报" }
+      ]
+    },
+    {
+      "id": "security-password",
+      "question": "高权限账号多久更换一次口令？",
+      "expected": [
+        { "document": "security.md", "anchor": "每九十天更换一次口令" }
+      ]
+    }
+  ]
+}

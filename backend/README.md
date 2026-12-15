@@ -56,6 +56,18 @@ SPRING_PROFILES_ACTIVE=pgvector mvn spring-boot:run
 - 启动日志与指标 `aiqa.retrieval.vector.mode` 标明当前模式（1=ann，0=memory）；
   memory 模式下候选触顶会累加 `aiqa.retrieval.vector.truncated`，应视为告警。
 
+## 迁移编号约定
+
+Flyway 按版本号排序应用迁移，**不能在已应用更高版本之后再补低版本号**，否则启动直接失败
+（`Detected resolved migration not applied to database`）。
+
+- 主迁移目录 `db/migration` 当前到 `V18`；
+- `db/migration-pgvector` 里是 `V100__chunk_embedding_vec.sql`，刻意与主目录留出空档；
+- **新增迁移一律取当前最大值之后**：现在应为 `V101` 起，不要写 `V19`。
+
+改完迁移文件记得清掉 `target/classes/db/migration/` 里的旧产物：Maven 只复制不删除，
+残留的旧编号会继续参与校验（这个坑实际踩过一次）。
+
 ## 验证
 
 ```sh

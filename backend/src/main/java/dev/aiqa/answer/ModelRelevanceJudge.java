@@ -52,7 +52,8 @@ public class ModelRelevanceJudge implements RelevanceJudge {
       判定前逐条核对每个编号的资料，表格要按行读：例如"| A 档 | 北京、上海、深圳、广州 | 680 |"
       说明北京住宿限额 680，问北京住宿额度时应判 true；其它编号里出现别的城市，不代表没有北京，
       只要有一个编号给出问题对象对应的数值或期限，就判 true。
-      只输出一行 JSON，不要解释：{"sufficient":true,"reason":"不超过40字"}
+      资料够用时，可以额外给出候选编号的排序：先放能直接回答问题的编号，再放其余；
+      不确定就不要给 order。只输出一行 JSON，不要解释：{"sufficient":true,"reason":"不超过40字","order":[1,3,2]}
       """;
 
   /**
@@ -125,7 +126,7 @@ public class ModelRelevanceJudge implements RelevanceJudge {
       } else {
         builder.header("Authorization", "Bearer " + credential(model.credentialRef()));
       }
-      HttpResponse<String> response = http.send(builder.build(), HttpResponse.BodyHandlers.ofString());
+      HttpResponse<String> response = sendWithRetry(builder.build(), endpoint);
       if (response.statusCode() / 100 != 2) {
         return counted(unavailable("HTTP " + response.statusCode()));
       }
@@ -158,6 +159,39 @@ public class ModelRelevanceJudge implements RelevanceJudge {
    * <p>默认 {@code closed}：判定没跑成就不当作「有依据」，宁可返回无依据，也不让网关抖动
    * 把可能编造的回答放过去；配置 {@code open} 可恢复失败开放。
    */
+  /**
+   * 发送判定请求；传输层失败或网关 5xx/429 时重试一次。
+   *
+   * <p>为什么只重试一次：判定失败按 {@code closed} 策略拒答，一次网关抖动就等于一整题「无依据」，
+   * 实测 180 题里有 7 次这种偶发失败。重试一次能把瞬时故障吃掉；重试更多次没必要——
+   * 真故障时拒答本来就是预期行为，而且判定与回答共用同一个网关，网关真挂了重试也救不回来。
+   *
+   * <p>解析失败不重试：那是模型输出格式问题，同一提示重发大概率同样失败，还可能放大成本。
+   */
+  private HttpResponse<String> sendWithRetry(HttpRequest request, String endpoint)
+      throws java.io.IOException, InterruptedException {
+    try {
+      HttpResponse<String> response = http.send(request, HttpResponse.BodyHandlers.ofString());
+      if (!shouldRetry(response.statusCode())) {
+        return response;
+      }
+      meters.counter("aiqa.relevance.retry").increment();
+      log.info("判定返回 {} ，重试一次：{}", response.statusCode(), endpoint);
+      return http.send(request, HttpResponse.BodyHandlers.ofString());
+    } catch (java.io.IOException first) {
+      // 连接被重置、超时这类传输层失败通常是瞬时的；重试一次再放弃。
+      meters.counter("aiqa.relevance.retry").increment();
+      log.info("判定请求失败（{}），重试一次：{}", first.toString(), endpoint);
+      Thread.sleep(300);
+      return http.send(request, HttpResponse.BodyHandlers.ofString());
+    }
+  }
+
+  /** 5xx 与 429 属于可重试的网关侧状态；4xx 是请求本身的问题，重发没有意义。 */
+  private static boolean shouldRetry(int status) {
+    return status == 429 || status / 100 == 5;
+  }
+
   private Verdict unavailable(String reason) {
     if ("open".equals(failureMode)) {
       return Verdict.unavailable(reason);
@@ -169,19 +203,26 @@ public class ModelRelevanceJudge implements RelevanceJudge {
     String outcome =
         !verdict.available() ? "unavailable" : verdict.sufficient() ? "sufficient" : "insufficient";
     meters.counter("aiqa.relevance." + outcome).increment();
+    // 精排的可见性：模型给了可解析的排序才算产出，否则调用方回退原顺序。
+    meters.counter(verdict.order().isEmpty() ? "aiqa.rerank.without-order" : "aiqa.rerank.with-order")
+        .increment();
     return verdict;
   }
 
   private String askEndpoint(Model model) {
     String base = model.baseUrl().replaceAll("/+$", "");
-    return "anthropic".equals(model.protocol()) ? base + "/v1/messages" : base + "/chat/completions";
+    return switch (model.protocol()) {
+      case "anthropic" -> base + "/v1/messages";
+      case "openai_responses" -> base + "/responses";
+      default -> base + "/chat/completions";
+    };
   }
 
   private String payload(Model model, String user) {
     return payload(model, SYSTEM_PROMPT, user);
   }
 
-  /** 把判定/复核请求组装成网关需要的最小 JSON 请求体。 */
+  /** 把判定/复核请求组装成网关需要的最小 JSON 请求体（三种协议的差异都在这里收敛）。 */
   private String payload(Model model, String system, String user) {
     Map<String, Object> body;
     if ("anthropic".equals(model.protocol())) {
@@ -190,6 +231,17 @@ public class ModelRelevanceJudge implements RelevanceJudge {
           "max_tokens", 200,
           "system", system,
           "messages", List.of(Map.of("role", "user", "content", user)));
+    } else if ("openai_responses".equals(model.protocol())) {
+      // Responses 协议：系统提示走 instructions，输入走 input，长度上限是 max_output_tokens。
+      body = Map.of(
+          "model", model.modelName(),
+          "temperature", 0,
+          // 带推理的模型会先输出思考过程再给 JSON；上限给得太小（曾设 300）会把 JSON 截断，
+          // 解析失败后按 closed 策略拒答，表现就是「资料里有答案却回答无依据」。
+          // 4000 是给推理留余量：实测单次推理最长约 300 tokens，但模型版本间波动较大。
+          "max_output_tokens", 4000,
+          "instructions", system,
+          "input", user);
     } else {
       body = Map.of(
           "model", model.modelName(),
@@ -227,6 +279,8 @@ public class ModelRelevanceJudge implements RelevanceJudge {
       JsonNode root = mapper.readTree(response.body());
       if ("anthropic".equals(model.protocol())) {
         content = root.path("content").path(0).path("text").asText("");
+      } else if ("openai_responses".equals(model.protocol())) {
+        content = responsesText(root);
       } else {
         content = root.path("choices").path(0).path("message").path("content").asText("");
       }
@@ -282,6 +336,10 @@ public class ModelRelevanceJudge implements RelevanceJudge {
         content = root.path("content").path(0).path("text").asText("");
         input = optionalLong(root.path("usage").path("input_tokens"));
         output = optionalLong(root.path("usage").path("output_tokens"));
+      } else if ("openai_responses".equals(protocol)) {
+        content = responsesText(root);
+        input = optionalLong(root.path("usage").path("input_tokens"));
+        output = optionalLong(root.path("usage").path("output_tokens"));
       } else {
         content = root.path("choices").path(0).path("message").path("content").asText("");
         input = optionalLong(root.path("usage").path("prompt_tokens"));
@@ -295,28 +353,75 @@ public class ModelRelevanceJudge implements RelevanceJudge {
       return unavailable("判定响应缺少 sufficient 字段");
     }
     String reason = readReason(content);
-    return new Verdict(sufficient, true, reason, input, output);
+    List<Integer> order = readOrder(content, maxEvidence);
+    return new Verdict(sufficient, true, reason, input, output, order);
+  }
+
+  /**
+   * 读取模型给出的候选排序（1 起序号）。
+   *
+   * <p>只接受本次真正发送的证据范围，越界、重复、非整数一律丢弃；整段不可用时返回空列表，
+   * 调用方按原顺序处理——精排是可选的增强，解析失败不能影响回答与判定。
+   */
+  private static List<Integer> readOrder(String content, int maxEvidence) {
+    JsonNode root = firstJson(content, "order");
+    if (root == null) {
+      return List.of();
+    }
+    JsonNode node = root.path("order");
+    if (!node.isArray()) {
+      return List.of();
+    }
+    java.util.LinkedHashSet<Integer> order = new java.util.LinkedHashSet<>();
+    for (JsonNode item : node) {
+      if (!item.isNumber() || !item.canConvertToInt()) {
+        continue;
+      }
+      int index = item.asInt();
+      if (index >= 1 && index <= maxEvidence) {
+        order.add(index);
+      }
+    }
+    return List.copyOf(order);
+  }
+
+  /**
+   * 从 Responses 响应里取文本：只认 type=message 的 output_text。
+   *
+   * <p>带推理的模型会把 reasoning 项排在 output 前面，它的 summary 是推理摘要，不能当判定内容。
+   */
+  private static String responsesText(JsonNode root) {
+    StringBuilder text = new StringBuilder();
+    for (JsonNode item : root.path("output")) {
+      if (!"message".equals(item.path("type").asText(""))) {
+        continue;
+      }
+      for (JsonNode part : item.path("content")) {
+        if ("output_text".equals(part.path("type").asText("")) && part.path("text").isTextual()) {
+          text.append(part.path("text").asString());
+        }
+      }
+    }
+    return text.toString();
   }
 
   private static Boolean readSufficient(String content) {
-    String json = jsonObject(content);
-    if (json == null) {
+    JsonNode root = firstJson(content, "sufficient");
+    if (root == null) {
+      root = firstJson(content, null);
+    }
+    if (root == null) {
       return null;
     }
-    try {
-      JsonNode root = new ObjectMapper().readTree(json);
-      // 兼容模型把结论放进嵌套字段（data/result/verdict）的写法。
-      for (String key : List.of("sufficient", "is_sufficient", "sufficientEvidence",
-          "result", "verdict", "answer")) {
-        Boolean value = asBoolean(root.path(key));
-        if (value != null) {
-          return value;
-        }
+    // 兼容模型把结论放进嵌套字段（data/result/verdict）的写法。
+    for (String key : List.of("sufficient", "is_sufficient", "sufficientEvidence",
+        "result", "verdict", "answer")) {
+      Boolean value = asBoolean(root.path(key));
+      if (value != null) {
+        return value;
       }
-      return asBoolean(root.path("data").path("sufficient"));
-    } catch (RuntimeException ex) {
-      return null;
     }
+    return asBoolean(root.path("data").path("sufficient"));
   }
 
   /** 把 true/false、"是"/"否" 这类取值收敛成布尔，其它情况返回 null 表示无法判定。 */
@@ -337,15 +442,72 @@ public class ModelRelevanceJudge implements RelevanceJudge {
   }
 
   private static String readReason(String content) {
-    String json = jsonObject(content);
-    if (json == null) {
-      return "";
+    JsonNode root = firstJson(content, "reason");
+    if (root == null) {
+      root = firstJson(content, null);
     }
-    try {
-      return new ObjectMapper().readTree(json).path("reason").asText("");
-    } catch (RuntimeException ex) {
-      return "";
+    return root == null ? "" : root.path("reason").asText("");
+  }
+
+  /**
+   * 在模型输出里找出第一个能解析、且包含指定字段的 JSON 对象。
+   *
+   * <p>真实网关的模型常把推理过程一起输出（"资料1 直接给出 15 个工作日…… 输出 {...}"），
+   * 旧实现取「第一个 { 到最后一个 }」会把多段 JSON 或尾随解释一起吞掉，导致解析失败、
+   * 精排静默退回原顺序。这里按花括号配平逐段尝试，只认真正可解析的对象。
+   */
+  private static JsonNode firstJson(String content, String field) {
+    if (content == null || content.isBlank()) {
+      return null;
     }
+    for (String candidate : jsonCandidates(content)) {
+      try {
+        JsonNode node = new ObjectMapper().readTree(candidate);
+        if (node.isObject() && (field == null || node.has(field))) {
+          return node;
+        }
+      } catch (RuntimeException ex) {
+        // 该片段不是合法 JSON，继续试下一个。
+      }
+    }
+    return null;
+  }
+
+  /** 按花括号配平扫描所有对象片段；字符串内的括号与转义不影响配平。 */
+  private static List<String> jsonCandidates(String content) {
+    List<String> candidates = new java.util.ArrayList<>();
+    int depth = 0;
+    int start = -1;
+    boolean inString = false;
+    boolean escaped = false;
+    for (int index = 0; index < content.length(); index++) {
+      char current = content.charAt(index);
+      if (inString) {
+        if (escaped) {
+          escaped = false;
+        } else if (current == '\\') {
+          escaped = true;
+        } else if (current == '"') {
+          inString = false;
+        }
+        continue;
+      }
+      if (current == '"') {
+        inString = true;
+      } else if (current == '{') {
+        if (depth == 0) {
+          start = index;
+        }
+        depth++;
+      } else if (current == '}' && depth > 0) {
+        depth--;
+        if (depth == 0 && start >= 0) {
+          candidates.add(content.substring(start, index + 1));
+          start = -1;
+        }
+      }
+    }
+    return candidates;
   }
 
   /** 允许模型在 JSON 前后带上解释；只取最外层的一对花括号。 */

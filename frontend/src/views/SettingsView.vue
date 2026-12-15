@@ -373,7 +373,8 @@ async function submitConfig(): Promise<void> {
     }
     const baseUrl = new URL(address)
     const localMagpie =
-      configProtocol.value === 'openai_compatible' &&
+      (configProtocol.value === 'openai_compatible' ||
+        configProtocol.value === 'openai_responses') &&
       address === 'http://127.0.0.1:3425/v1'
     if (
       (baseUrl.protocol !== 'https:' && !localMagpie) ||
@@ -1129,6 +1130,10 @@ onUnmounted(() => memberSpacesRequest?.abort())
                 {
                   value: 'openai_compatible',
                   label: 'OpenAI 兼容协议（OpenAI / DeepSeek / 智谱 / 通义等）',
+                },
+                {
+                  value: 'openai_responses',
+                  label: 'OpenAI Responses 协议（/v1/responses，新版网关）',
                 },
                 { value: 'anthropic', label: 'Anthropic Messages 原生协议' },
               ]"

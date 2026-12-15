@@ -37,7 +37,8 @@ export interface CurrentUser {
   canCreateSpace: boolean
 }
 
-export type ModelProtocol = 'openai_compatible' | 'anthropic'
+export type ModelProtocol =
+  'openai_compatible' | 'openai_responses' | 'anthropic'
 
 export interface ModelConfig {
   id: string
