@@ -98,6 +98,29 @@ aiqa:
     provider: ${MODEL_PROVIDER:fake}
     # 单次流式回答的读取上限：网关慢慢输出也按这个总时长切断，避免占住 worker 线程。
     stream-timeout: ${MODEL_STREAM_TIMEOUT:PT180S}
+  retrieval:
+    # 混合召回融合参数：词法/向量权重，以及纯向量候选要接近本次最高分的比例才放行。
+    # 默认值即历史行为；权重效果依赖语料，调整前用 scripts/retrieval-eval 在评测库上重跑。
+    lexical-weight: ${RETRIEVAL_LEXICAL_WEIGHT:0.45}
+    vector-weight: ${RETRIEVAL_VECTOR_WEIGHT:0.55}
+    vector-floor-ratio: ${RETRIEVAL_VECTOR_FLOOR_RATIO:0.75}
+    # 混合排序保留的候选条数：默认 24，与改造前一致。
+    candidate-limit: ${RETRIEVAL_CANDIDATE_LIMIT:24}
+    # 向量召回保留的最相似块数（pgvector 近邻与内存扫描共用截断上限）：默认 60。
+    vector-top: ${RETRIEVAL_VECTOR_TOP:60}
+    # 同一份文档最多进入候选的块数：默认 3，避免长表格占满全部名额。
+    per-document-chunks: ${RETRIEVAL_PER_DOCUMENT_CHUNKS:3}
+    # 融合模式：weighted=词法/向量加权（默认，历史行为）；rrf=倒数排名融合。
+    fusion: ${RETRIEVAL_FUSION:weighted}
+    # RRF 平滑常量 k：越大越弱化排名差异；默认 60 与业界常用值一致。
+    rrf-k: ${RETRIEVAL_RRF_K:60}
+    rerank:
+      # 规则重排的分项权重：命中实词、正文是否带数值、命中条款号（如「3.2」）、命中版本号（如 v2.1）。
+      # 条款号与版本号默认 0（不参与）；开启前必须在评测库上确认对 MRR 是正收益。
+      term-weight: ${RETRIEVAL_RERANK_TERM_WEIGHT:2}
+      numeric-weight: ${RETRIEVAL_RERANK_NUMERIC_WEIGHT:1}
+      clause-weight: ${RETRIEVAL_RERANK_CLAUSE_WEIGHT:0}
+      version-weight: ${RETRIEVAL_RERANK_VERSION_WEIGHT:0}
   embedding:
     # 向量召回：指向 OpenAI 兼容的 /embeddings 端点（本机 llama.cpp 即可）。
     enabled: ${EMBEDDING_ENABLED:false}
@@ -117,6 +140,11 @@ aiqa:
     relevance-timeout: ${RELEVANCE_TIMEOUT:PT20S}
     # 判定不可用（超时/网关错误/无法解析）时：closed=按无依据拒答（默认），open=放行继续回答。
     relevance-failure: ${RELEVANCE_FAILURE:closed}
+    # listwise 精排：判定器在同一行 JSON 里给出候选顺序，只调整顺序与前 N 条选择，不进权限判定。
+    rerank: ${AIQA_ANSWER_RERANK:true}
+    # 判定器能看到的候选条数（精排开启时生效）。默认等于 evidence-max-count；
+    # 调到 24 能看到全部候选，order 才有可能把第 11–24 名的证据提上来（判定输入变长，成本上升）。
+    rerank-candidates: ${AIQA_ANSWER_RERANK_CANDIDATES:10}
     # 单条 SSE 增量流的最长等待：超过后客户端收到 timeout 事件并回退轮询。
     stream-timeout-seconds: ${ANSWER_STREAM_TIMEOUT_SECONDS:120}
 management:

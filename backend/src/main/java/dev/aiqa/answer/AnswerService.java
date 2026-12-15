@@ -17,12 +17,8 @@ public class AnswerService {
 
   private static final org.slf4j.Logger log = org.slf4j.LoggerFactory.getLogger(AnswerService.class);
 
-  private static final int CANDIDATE_LIMIT = 24;
   /** 内存余弦模式最多扫描的候选条数；启用 pgvector 后由数据库按余弦取最近邻，不再受此限制。 */
   private static final int VECTOR_SCAN_LIMIT = 2000;
-  private static final int VECTOR_TOP = 60;
-  /** 同一份文档最多进候选的块数：长表格（如按城市逐行的台账）否则会把名额占满。 */
-  private static final int PER_DOCUMENT_CHUNKS = 3;
 
   /**
    * 读取权限的唯一口径：显式成员授权，或系统管理员默认最高权限。
@@ -62,6 +58,38 @@ public class AnswerService {
   /** 单条证据进 prompt 前截断到与判定器相同的长度，保证两边文本一致。 */
   private final int evidenceMaxChars;
 
+  /** 混合排序的融合参数：默认与历史行为一致，可用 aiqa.retrieval.* 调整。 */
+  private final HybridRanker.Weights weights;
+
+  /** 混合排序返回的候选条数；默认 24，与改造前一致。 */
+  private final int candidateLimit;
+
+  /** 向量召回保留的最相似条数（pgvector 与内存扫描共用截断上限）；默认 60。 */
+  private final int vectorTop;
+
+  /** 同一份文档最多进候选的块数：长表格（如按城市逐行的台账）否则会把名额占满；默认 3。 */
+  private final int perDocumentChunks;
+
+  /** 融合模式：weighted=加权（默认，历史行为），rrf=倒数排名融合。 */
+  private final HybridRanker.Fusion fusion;
+
+  /** RRF 的平滑常量 k；默认 60，越大越弱化排名差异。 */
+  private final int rrfK;
+
+  /** 规则重排的分项权重：默认只启用「实词 + 数值」，条款号与版本号默认不参与。 */
+  private final EvidenceSupport.TermWeights termWeights;
+
+  /** 是否采用判定器给出的证据排序（listwise 精排）；关闭后行为与改造前一致。 */
+  private final boolean rerankEnabled;
+
+  /**
+   * 判定器能看到的候选条数（精排开启时生效）。
+   *
+   * <p>默认等于 {@code evidence-max-count}（10）：判定只看将要发给模型的那些证据，行为与改造前一致。
+   * 调到 24 时判定能看到全部候选，order 才可能把第 11–24 名的证据提上来；代价是判定输入变长。
+   */
+  private final int rerankCandidates;
+
   public AnswerService(
       JdbcClient jdbc,
       KeywordSearch keywords,
@@ -79,7 +107,35 @@ public class AnswerService {
       @org.springframework.beans.factory.annotation.Value("${aiqa.answer.evidence-max-count:10}")
           int evidenceMaxCount,
       @org.springframework.beans.factory.annotation.Value("${aiqa.answer.evidence-max-chars:800}")
-          int evidenceMaxChars) {
+          int evidenceMaxChars,
+      @org.springframework.beans.factory.annotation.Value("${aiqa.retrieval.lexical-weight:0.45}")
+          double lexicalWeight,
+      @org.springframework.beans.factory.annotation.Value("${aiqa.retrieval.vector-weight:0.55}")
+          double vectorWeight,
+      @org.springframework.beans.factory.annotation.Value("${aiqa.retrieval.vector-floor-ratio:0.75}")
+          double vectorFloorRatio,
+      @org.springframework.beans.factory.annotation.Value("${aiqa.retrieval.rerank.term-weight:2}")
+          int rankTermWeight,
+      @org.springframework.beans.factory.annotation.Value("${aiqa.retrieval.rerank.numeric-weight:1}")
+          int rankNumericWeight,
+      @org.springframework.beans.factory.annotation.Value("${aiqa.retrieval.rerank.clause-weight:0}")
+          int rankClauseWeight,
+      @org.springframework.beans.factory.annotation.Value("${aiqa.retrieval.rerank.version-weight:0}")
+          int rankVersionWeight,
+      @org.springframework.beans.factory.annotation.Value("${aiqa.answer.rerank:true}")
+          boolean rerankEnabled,
+      @org.springframework.beans.factory.annotation.Value("${aiqa.answer.rerank-candidates:10}")
+          int rerankCandidates,
+      @org.springframework.beans.factory.annotation.Value("${aiqa.retrieval.candidate-limit:24}")
+          int candidateLimit,
+      @org.springframework.beans.factory.annotation.Value("${aiqa.retrieval.vector-top:60}")
+          int vectorTop,
+      @org.springframework.beans.factory.annotation.Value("${aiqa.retrieval.per-document-chunks:3}")
+          int perDocumentChunks,
+      @org.springframework.beans.factory.annotation.Value("${aiqa.retrieval.fusion:weighted}")
+          String fusionMode,
+      @org.springframework.beans.factory.annotation.Value("${aiqa.retrieval.rrf-k:60}")
+          int rrfK) {
     this.jdbc = jdbc;
     this.keywords = keywords;
     this.questions = questions;
@@ -95,6 +151,33 @@ public class AnswerService {
     this.streams = streams;
     this.evidenceMaxCount = Math.max(1, evidenceMaxCount);
     this.evidenceMaxChars = Math.max(200, evidenceMaxChars);
+    this.weights = new HybridRanker.Weights(lexicalWeight, vectorWeight, vectorFloorRatio);
+    this.candidateLimit = Math.max(1, candidateLimit);
+    this.vectorTop = Math.max(1, vectorTop);
+    this.perDocumentChunks = Math.max(1, perDocumentChunks);
+    this.fusion = parseFusion(fusionMode);
+    this.rrfK = Math.max(0, rrfK);
+    this.termWeights = new EvidenceSupport.TermWeights(
+        rankTermWeight, rankNumericWeight, rankClauseWeight, rankVersionWeight);
+    this.rerankEnabled = rerankEnabled;
+    this.rerankCandidates = Math.max(1, rerankCandidates);
+  }
+
+  /**
+   * 解析融合模式配置：只认 weighted 与 rrf（大小写不敏感）。
+   *
+   * <p>空值按默认 weighted；拼错时启动即报错，避免配置写错却静默退回旧行为。
+   */
+  private static HybridRanker.Fusion parseFusion(String value) {
+    if (value == null || value.isBlank()) {
+      return HybridRanker.Fusion.WEIGHTED;
+    }
+    return switch (value.strip().toLowerCase(java.util.Locale.ROOT)) {
+      case "weighted" -> HybridRanker.Fusion.WEIGHTED;
+      case "rrf" -> HybridRanker.Fusion.RRF;
+      default -> throw new IllegalArgumentException(
+          "aiqa.retrieval.fusion 只支持 weighted 或 rrf：" + value);
+    };
   }
 
   public record EvidenceCandidate(
@@ -115,7 +198,7 @@ public class AnswerService {
     }
     // 启用嵌入时多取一些词法候选，再与向量候选混合；关闭时行为与之前完全一致。
     // 多取几倍候选：按文档去重后还要回填，不能让前 24 条被同一份长表格占满。
-    int lexicalLimit = Math.max(200, CANDIDATE_LIMIT * 6);
+    int lexicalLimit = Math.max(200, candidateLimit * 6);
     List<EvidenceCandidate> lexical = lexicalCandidates(
         questionId, userId, allowed, query, lexicalLimit);
     List<EvidenceCandidate> candidates = lexical;
@@ -125,12 +208,12 @@ public class AnswerService {
         List<HybridRanker.VectorCandidate<EvidenceCandidate>> vectors =
             vectorCandidates(questionId, userId, allowed, queryVector);
         if (!vectors.isEmpty()) {
-          candidates = HybridRanker.merge(lexical, vectors, queryVector, CANDIDATE_LIMIT,
-              EvidenceCandidate::chunkId);
+          candidates = HybridRanker.merge(lexical, vectors, queryVector, candidateLimit,
+              EvidenceCandidate::chunkId, weights, fusion, rrfK);
         }
       }
     }
-    return diversify(candidates, PER_DOCUMENT_CHUNKS, CANDIDATE_LIMIT);
+    return diversify(candidates, perDocumentChunks, candidateLimit);
   }
 
 
@@ -175,7 +258,7 @@ public class AnswerService {
   private List<HybridRanker.VectorCandidate<EvidenceCandidate>> vectorCandidates(
       UUID questionId, UUID userId, List<UUID> allowed, float[] queryVector) {
     boolean ann = vectors.ann();
-    int limit = ann ? VECTOR_TOP : VECTOR_SCAN_LIMIT;
+    int limit = ann ? vectorTop : VECTOR_SCAN_LIMIT;
     List<Map<String, Object>> rows =
         candidateRows(questionId, userId, allowed, "", limit, true, queryVector);
     meters.counter("aiqa.retrieval.vector.scanned").increment(rows.size());
@@ -196,8 +279,8 @@ public class AnswerService {
     candidates.sort((left, right) -> Double.compare(
         dev.aiqa.search.EmbeddingClient.cosine(queryVector, right.embedding()),
         dev.aiqa.search.EmbeddingClient.cosine(queryVector, left.embedding())));
-    return candidates.size() > VECTOR_TOP
-        ? candidates.subList(0, VECTOR_TOP)
+    return candidates.size() > vectorTop
+        ? candidates.subList(0, vectorTop)
         : candidates;
   }
 
@@ -254,9 +337,87 @@ public class AnswerService {
     return statement.query().listOfRows();
   }
 
-  /** 发给模型的证据：按重排后的顺序取前 N 条并截断，判定、生成与落库都从这里取。 */
-  private List<EvidenceCandidate> selectEvidence(List<EvidenceCandidate> ordered) {
-    return ordered.stream().limit(evidenceMaxCount).map(this::truncateEvidence).toList();
+  /**
+   * 术语重排：按「命中实词数 + 是否带数值 + 命中条款号 + 命中版本号」加权排序。
+   *
+   * <p>默认权重（2/1/0/0）与历史行为一致；条款号与版本号依赖问题里显式写出编号
+   * （如「3.2 条」「v2.1」），默认关闭——开启前要用离线评测确认它对 MRR 是正收益。
+   * 这里只调整顺序，不增减候选，也不影响权限与有效性判定。
+   */
+  private List<EvidenceCandidate> rankByTerms(
+      List<EvidenceCandidate> ordered, List<String> questionTokens, String questionText) {
+    List<String> rankTerms = EvidenceSupport.contentTerms(questionTokens);
+    java.util.Set<String> clauses = EvidenceSupport.clausesOf(questionText);
+    java.util.Set<String> versions = EvidenceSupport.versionsOf(questionText);
+    return ordered.stream()
+        .sorted(java.util.Comparator.comparingInt((EvidenceCandidate candidate) -> {
+          String text = candidate.text() == null ? "" : candidate.text();
+          int hits = 0;
+          for (String term : rankTerms) {
+            if (text.contains(term)) {
+              hits++;
+            }
+          }
+          boolean numeric = EvidenceSupport.hasNumericSupport(
+              List.of(new EvidenceSupport.Candidate(candidate.documentName(), text)), questionTokens);
+          int score = hits * termWeights.term() + (numeric ? termWeights.numeric() : 0);
+          if (!clauses.isEmpty() && termWeights.clause() != 0) {
+            for (String clause : clauses) {
+              if (text.contains(clause)) {
+                score += termWeights.clause();
+                break;
+              }
+            }
+          }
+          if (!versions.isEmpty() && termWeights.version() != 0) {
+            String name = candidate.documentName() == null ? "" : candidate.documentName();
+            for (String version : versions) {
+              if (name.contains("v" + version) || name.contains("V" + version)) {
+                score += termWeights.version();
+                break;
+              }
+            }
+          }
+          return -score;
+        }))
+        .toList();
+  }
+
+  /**
+   * 按判定器给出的序号重排证据（序号 1 起，对应本次发送的证据列表）。
+   *
+   * <p>越界与重复序号忽略；没有出现在排序里的证据按原顺序追加在后——保证既不丢证据，
+   * 也不会因为模型给了半个排序就改变候选集合。
+   */
+  static <T> List<T> applyOrder(List<T> items, List<Integer> order) {
+    List<T> reordered = new ArrayList<>(items.size());
+    boolean[] used = new boolean[items.size()];
+    for (Integer index : order) {
+      if (index == null) {
+        continue;
+      }
+      int position = index - 1;
+      if (position >= 0 && position < items.size() && !used[position]) {
+        reordered.add(items.get(position));
+        used[position] = true;
+      }
+    }
+    for (int index = 0; index < items.size(); index++) {
+      if (!used[index]) {
+        reordered.add(items.get(index));
+      }
+    }
+    return reordered;
+  }
+
+  /**
+   * 取前 N 条证据并截断。
+   *
+   * <p>判定与生成默认同取 {@code evidence-max-count} 条；精排开启且调大 {@code rerank-candidates} 时，
+   * 判定先看 N 条（可能是 24），生成仍然只拿前 10 条。
+   */
+  private List<EvidenceCandidate> selectEvidence(List<EvidenceCandidate> ordered, int limit) {
+    return ordered.stream().limit(limit).map(this::truncateEvidence).toList();
   }
 
   /** 单条证据超长时截断并保留省略号；与判定器使用同一上限。 */
@@ -392,23 +553,12 @@ public class AnswerService {
         EvidenceSupport.rerank(questionTokens, candidates, EvidenceCandidate::text);
     // 表格行常被同名的长文档或台账挤到第 10 条之外：按「命中实词数 + 是否带数值」重新排序，
     // 让同时包含所问城市/对象与金额的那一行进入前十，判定、生成、落库共用同一批证据。
-    List<String> rankTerms = EvidenceSupport.contentTerms(questionTokens);
-    ordered = ordered.stream()
-        .sorted(java.util.Comparator.comparingInt((EvidenceCandidate candidate) -> {
-          String text = candidate.text() == null ? "" : candidate.text();
-          int hits = 0;
-          for (String term : rankTerms) {
-            if (text.contains(term)) {
-              hits++;
-            }
-          }
-          boolean numeric = EvidenceSupport.hasNumericSupport(
-              List.of(new EvidenceSupport.Candidate(candidate.documentName(), text)), questionTokens);
-          return -(hits * 2 + (numeric ? 1 : 0));
-        }))
-        .toList();
+    ordered = rankByTerms(ordered, questionTokens, question.text());
     // 判定、生成、落库共用同一批证据：三处输入不一致会出现「判定说够、模型却没看到」。
-    List<EvidenceCandidate> selected = selectEvidence(ordered);
+    // 精排开启时可以多给判定器几条候选：否则第 11–24 名的正确证据永远没有机会被 order 提到前面。
+    // 关闭精排或 rerankCandidates 未调时，这里等价于只取 evidenceMaxCount 条，行为与改造前一致。
+    int judgeLimit = rerankEnabled ? Math.max(evidenceMaxCount, rerankCandidates) : evidenceMaxCount;
+    List<EvidenceCandidate> judged = selectEvidence(ordered, judgeLimit);
     String callId = UUID.randomUUID().toString();
     // The template entity is the single source; an unset or disabled template falls through.
     UUID assistantId =
@@ -447,7 +597,7 @@ public class AnswerService {
             : new RelevanceJudge.Model(
                 gateway.protocol(), gateway.baseUrl(), gateway.modelName(), gateway.credentialRef()),
         question.text(),
-        selected.stream().map(c -> c.validity().name() + "｜" + c.text()).toList());
+        judged.stream().map(c -> c.validity().name() + "｜" + c.text()).toList());
     if (verdict.inputTokens() != null || verdict.outputTokens() != null) {
       // 判定本身也花 Tokens，单独记一条用量，统计里不吞掉。
       questions.recordUsage(UUID.randomUUID().toString(), questionId, question.userId(),
@@ -461,6 +611,15 @@ public class AnswerService {
       log.info("判定漏读但证据含数值，按数值共现放行 question={} reason={}",
           questionId, verdict.reason());
     }
+    // 精排：判定器在同一行 JSON 里可选给出候选顺序，只调整顺序与前 N 条的选择，
+    // 不改变候选集合、不影响权限与有效性判定；关闭开关或解析失败时保持原顺序。
+    if (rerankEnabled && !verdict.order().isEmpty()) {
+      judged = applyOrder(judged, verdict.order());
+      meters.counter("aiqa.rerank.applied").increment();
+      log.debug("判定器精排生效 question={} order={}", questionId, verdict.order());
+    }
+    // 生成、落库、历史屏蔽都只看这批：判定可以多看，交给模型的仍是 evidenceMaxCount 条。
+    List<EvidenceCandidate> selected = judged.subList(0, Math.min(evidenceMaxCount, judged.size()));
     if (!verdict.sufficient() && !numericFallback) {
       log.info("相关性判定为无依据 question={} reason={}", questionId, verdict.reason());
       // 判定真正执行过（available）才说明"资料里没有"；不可用是服务问题，文案要区分。
@@ -582,6 +741,7 @@ public class AnswerService {
     }
     String bean = switch (gateway.protocol()) {
       case "openai_compatible" -> "openAiCompatibleAnswerModel";
+      case "openai_responses" -> "openAiResponsesAnswerModel";
       case "anthropic" -> "anthropicAnswerModel";
       default -> "fakeAnswerModel";
     };

@@ -5,6 +5,7 @@ import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Locale;
 import java.util.Set;
+import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 
 /**
@@ -95,6 +96,56 @@ public final class EvidenceSupport {
       }
     }
     return false;
+  }
+
+  /** 问题里的条款号（如「3.2」「第 3 条」），用于把同款号的片段往前排。 */
+  private static final Pattern CLAUSE_PATTERN =
+      Pattern.compile("第\\s*(\\d+(?:\\.\\d+)?)\\s*[条章节款]|(?<![\\d.])(\\d+\\.\\d+)(?![\\d.])");
+
+  /** 问题里的版本号（如「v2.1」「版本 2.1」），用于把同版本的文档往前排。 */
+  private static final Pattern VERSION_PATTERN =
+      Pattern.compile("[vV](\\d+(?:\\.\\d+)?)|版本\\s*(\\d+(?:\\.\\d+)?)");
+
+  /**
+   * 术语重排的权重：命中实词、正文是否带数值、命中条款号、命中版本号。
+   *
+   * <p>默认值（2 / 1 / 0 / 0）就是线上既有行为——只按「实词命中数 ×2 + 是否带数值」排序。
+   * 条款号与版本号默认不参与，因为���们依赖问题里显式写出编号；开启前要用离线评测验证。
+   */
+  public record TermWeights(int term, int numeric, int clause, int version) {
+    public static final TermWeights DEFAULT = new TermWeights(2, 1, 0, 0);
+  }
+
+  /** 提取问题中的条款号，统一去掉「第 / 条」等修饰，便于与正文做包含匹配。 */
+  public static Set<String> clausesOf(String question) {
+    if (question == null || question.isBlank()) {
+      return Set.of();
+    }
+    Set<String> clauses = new LinkedHashSet<>();
+    Matcher matcher = CLAUSE_PATTERN.matcher(question);
+    while (matcher.find()) {
+      String value = matcher.group(1) != null ? matcher.group(1) : matcher.group(2);
+      if (value != null && !value.isBlank()) {
+        clauses.add(value.strip());
+      }
+    }
+    return clauses;
+  }
+
+  /** 提取问题中的版本号（不带前缀 v），空集合表示问题没有指定版本。 */
+  public static Set<String> versionsOf(String question) {
+    if (question == null || question.isBlank()) {
+      return Set.of();
+    }
+    Set<String> versions = new LinkedHashSet<>();
+    Matcher matcher = VERSION_PATTERN.matcher(question);
+    while (matcher.find()) {
+      String value = matcher.group(1) != null ? matcher.group(1) : matcher.group(2);
+      if (value != null && !value.isBlank()) {
+        versions.add(value.strip());
+      }
+    }
+    return versions;
   }
 
   /** 实词与数字的距离上限：表格行通常在同一行内，跨行不算。 */

@@ -14,6 +14,7 @@ import {
   verifyConversationUi,
 } from './assistant.mjs'
 import { runKnowledge } from './knowledge.mjs'
+import { runModelProtocol } from './model-protocol.mjs'
 import { captchaCode, poll, startStack } from './stack.mjs'
 import {
   api,
@@ -533,6 +534,7 @@ try {
   const admin = await signIn(browser, baseURL, 'admin', '/knowledge', true)
   assert(admin, '管理员登录未通过，依赖该角色的业务场景未执行。')
   await runAdminSetup({ admin, api, step, runId, accounts })
+  await runModelProtocol({ admin, api, step, runId })
   const maint = await signIn(browser, baseURL, 'maint', '/knowledge')
   const reader = await signIn(browser, baseURL, 'reader', '/assistant')
   const outsider = await signIn(browser, baseURL, 'outsider', '/')

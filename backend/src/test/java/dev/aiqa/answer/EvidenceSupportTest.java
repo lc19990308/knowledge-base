@@ -86,6 +86,17 @@ class EvidenceSupportTest {
   }
 
   @Test
+  void extractsClauseAndVersionNumbersFromQuestions() {
+    // 条款号支持「3.2」「第 3 条」两种写法；版本号带不带 v 都能识别。
+    assertThat(EvidenceSupport.clausesOf("3.2 条款对报销时限怎么规定？")).containsExactly("3.2");
+    assertThat(EvidenceSupport.clausesOf("第 3 条 审批权限")).containsExactly("3");
+    assertThat(EvidenceSupport.clausesOf("报销时限是多久")).isEmpty();
+    assertThat(EvidenceSupport.versionsOf("按 v2.1 执行")).containsExactly("2.1");
+    assertThat(EvidenceSupport.versionsOf("版本 1.4 已失效")).containsExactly("1.4");
+    assertThat(EvidenceSupport.versionsOf("报销时限是多久")).isEmpty();
+  }
+
+  @Test
   void rerankBringsEachAspectOfACompoundQuestionForward() {
     String lodging = "城市：成都；档位：B 档；上限（元）：460；每人每晚，含税。";
     String lodgingAgain = "城市：成都；档位：B 档；上限（元）：460；每人每晚，含税，不含早餐。";

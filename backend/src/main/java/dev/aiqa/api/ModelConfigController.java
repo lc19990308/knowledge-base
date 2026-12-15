@@ -64,7 +64,8 @@ public class ModelConfigController {
         row.modelName());
   }
 
-  private static final List<String> PROTOCOLS = List.of("openai_compatible", "anthropic");
+  private static final List<String> PROTOCOLS =
+      List.of("openai_compatible", "openai_responses", "anthropic");
   private static final URI LOCAL_MAGPIE = URI.create("http://127.0.0.1:3425/v1");
 
   private static void validateInput(ConfigInput input) {
@@ -76,7 +77,7 @@ public class ModelConfigController {
     }
     String protocol = input.protocol() == null ? "openai_compatible" : input.protocol();
     if (!PROTOCOLS.contains(protocol)) {
-      throw ApiException.invalid("协议仅支持 openai_compatible、anthropic");
+      throw ApiException.invalid("协议仅支持 openai_compatible、openai_responses、anthropic");
     }
     if (input.baseUrl() == null || input.baseUrl().isBlank()) {
       throw ApiException.invalid("网关地址不能为空");
@@ -86,13 +87,16 @@ public class ModelConfigController {
     }
     try {
       URI uri = URI.create(input.baseUrl().strip());
-      boolean localMagpie = "openai_compatible".equals(protocol) && LOCAL_MAGPIE.equals(uri);
+      // 本机 Magpie 地址对两种 OpenAI 系协议都放行：它现在只提供 /v1/responses。
+      boolean localMagpie = ("openai_compatible".equals(protocol)
+          || "openai_responses".equals(protocol)) && LOCAL_MAGPIE.equals(uri);
       if ((!"https".equalsIgnoreCase(uri.getScheme()) && !localMagpie)
           || uri.getHost() == null
           || uri.getUserInfo() != null
           || uri.getQuery() != null
           || uri.getFragment() != null) {
-        throw ApiException.invalid("网关地址须为不带凭据、查询参数或片段的 HTTPS 地址，或本机 Magpie 的 OpenAI 兼容地址");
+        throw ApiException.invalid(
+            "网关地址须为不带凭据、查询参数或片段的 HTTPS 地址，或本机 Magpie 的 OpenAI 兼容地址");
       }
     } catch (IllegalArgumentException ex) {
       throw ApiException.invalid("网关地址格式无效");
