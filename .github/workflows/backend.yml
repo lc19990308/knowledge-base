@@ -1,5 +1,5 @@
 # 后端 CI：质量门禁 + 构建产物
-# 触发：PR 全量门禁；main push 产出 jar（branches 保护后可要求必须过闸）
+# 触发：PR 全量门禁；默认分支 push 产出 jar（branches 保护后可要求必须过闸）
 # 数据库集成测试跑真实 PostgreSQL service（IT_DB_* 由环境变量注入），不依赖外部数据库
 name: 后端 CI
 
@@ -63,8 +63,8 @@ jobs:
         id: sha
         run: echo "short=${GITHUB_SHA::7}" >> "$GITHUB_OUTPUT"
 
-      - name: 上传 jar（仅 main）
-        if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+      - name: 上传 jar（默认分支）
+        if: github.event_name == 'push' && github.ref_name == github.event.repository.default_branch
         uses: actions/upload-artifact@v7
         with:
           name: backend-jar-${{ steps.sha.outputs.short }}
