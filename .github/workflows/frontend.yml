@@ -1,5 +1,5 @@
 # 前端 CI：质量门禁 + 构建产物
-# 触发：PR 全量门禁；main push 产出 dist
+# 触发：PR 全量门禁；默认分支 push 产出 dist
 # E2E（frontend/e2e/run.mjs）依赖本机 initdb/postgres/Chrome 且离线构建后端，未纳入本流水线；
 # 需要纳入时另开 workflow，并先把 mvn -o 的离线限制改成带缓存
 name: 前端 CI
@@ -51,8 +51,8 @@ jobs:
         id: sha
         run: echo "short=${GITHUB_SHA::7}" >> "$GITHUB_OUTPUT"
 
-      - name: 上传 dist（仅 main）
-        if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+      - name: 上传 dist（默认分支）
+        if: github.event_name == 'push' && github.ref_name == github.event.repository.default_branch
         uses: actions/upload-artifact@v7
         with:
           name: frontend-dist-${{ steps.sha.outputs.short }}
