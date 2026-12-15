@@ -1,22 +1,18 @@
 package dev.aiqa.answer;
 
-import tools.jackson.databind.JsonNode;
-import tools.jackson.databind.ObjectMapper;
 import dev.aiqa.common.ApiException;
 import dev.aiqa.common.ErrorCode;
-import java.io.BufferedReader;
+import java.io.IOException;
 import java.io.InputStream;
-import java.net.URI;
 import java.net.http.HttpRequest;
-import java.net.http.HttpResponse;
-import java.nio.charset.StandardCharsets;
 import java.time.Duration;
 import java.util.List;
-import java.util.Locale;
+import java.util.Map;
 import java.util.function.Consumer;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.core.env.Environment;
 import org.springframework.stereotype.Component;
+import tools.jackson.databind.JsonNode;
 
 /**
  * Anthropic 原生 Messages 协议适配器。
@@ -29,8 +25,6 @@ import org.springframework.stereotype.Component;
 @Component("anthropicAnswerModel")
 public class AnthropicAnswerModel extends GatewayAnswerModel {
 
-  private final ObjectMapper mapper = new ObjectMapper();
-
   public AnthropicAnswerModel(
       @Value("${aiqa.model.timeout:PT60S}") Duration timeout,
       @Value("${aiqa.model.stream-timeout:PT180S}") Duration streamTimeout,
@@ -39,65 +33,24 @@ public class AnthropicAnswerModel extends GatewayAnswerModel {
   }
 
   @Override
-  public Rendered answer(String question, String template, List<EvidenceSource> evidence) {
-    throw new UnsupportedOperationException("由 AnswerService 按配置调用 ask");
+  String endpoint(String baseUrl) {
+    return baseUrl.replaceAll("/+$", "") + "/v1/messages";
   }
 
   @Override
-  public Rendered ask(
-      String baseUrl, String modelName, String credentialRef,
-      String question, String template, List<EvidenceSource> evidence,
-      Consumer<String> onDelta) {
-    String key = resolveCredential(credentialRef);
-    String endpoint = baseUrl.replaceAll("/+$", "") + "/v1/messages";
-    String system = renderTemplate(template, question, evidence) + CITATION_RULE;
-    String payload;
-    try {
-      payload = mapper.writeValueAsString(java.util.Map.of(
-          "model", modelName,
-          "max_tokens", 4096,
-          "stream", true,
-          "system", system,
-          "messages", List.of(
-              java.util.Map.of("role", "user", "content", question))));
-    } catch (Exception ex) {
-      throw new IllegalStateException(ex);
-    }
-    HttpRequest request = HttpRequest.newBuilder(URI.create(endpoint))
-        .timeout(timeout)
-        .header("x-api-key", key)
-        .header("anthropic-version", "2023-06-01")
-        .header("Content-Type", "application/json")
-        .POST(HttpRequest.BodyPublishers.ofString(payload))
-        .build();
-    HttpResponse<InputStream> response;
-    try {
-      response = http.send(request, HttpResponse.BodyHandlers.ofInputStream());
-    } catch (ApiException ex) {
-      throw ex;
-    } catch (Exception ex) {
-      throw gatewayUnreachable();
-    }
-    try (InputStream body = response.body()) {
-      if (response.statusCode() / 100 != 2) {
-        throw gatewayError(response.statusCode());
-      }
-      String contentType =
-          response.headers().firstValue("content-type").orElse("").toLowerCase(Locale.ROOT);
-      if (contentType.contains("json")) {
-        String whole = new String(guardedBody(body).readAllBytes(), StandardCharsets.UTF_8);
-        Rendered rendered = parse(whole, evidence.size());
-        if (!rendered.text().isEmpty()) {
-          onDelta.accept(rendered.text());
-        }
-        return rendered;
-      }
-      return parseStream(body, evidence.size(), onDelta);
-    } catch (ApiException ex) {
-      throw ex;
-    } catch (Exception ex) {
-      throw gatewayUnreachable();
-    }
+  String payload(String modelName, String systemPrompt, String question) {
+    return json(Map.of(
+        "model", modelName,
+        "max_tokens", 4096,
+        "stream", true,
+        "system", systemPrompt,
+        "messages", List.of(Map.of("role", "user", "content", question))));
+  }
+
+  @Override
+  void applyAuth(HttpRequest.Builder builder, String credential) {
+    builder.header("x-api-key", credential)
+        .header("anthropic-version", "2023-06-01");
   }
 
   /**
@@ -106,65 +59,40 @@ public class AnthropicAnswerModel extends GatewayAnswerModel {
    *
    * <p>事件类型写在 data 的 type 字段里，所以这里只解析 data 行，不依赖 event 行。
    */
-  private Rendered parseStream(InputStream body, int evidenceSize, Consumer<String> onDelta)
-      throws java.io.IOException {
+  @Override
+  Rendered parseStream(InputStream body, int evidenceSize, Consumer<String> onDelta)
+      throws IOException {
     StringBuilder text = new StringBuilder();
     Long[] usage = new Long[2];
-    try (BufferedReader reader = streamReader(body)) {
-      String line;
-      while ((line = reader.readLine()) != null) {
-        if (!line.startsWith("data:")) {
-          continue;
-        }
-        String data = line.substring(5).strip();
-        if (data.isEmpty()) {
-          continue;
-        }
-        JsonNode event;
-        try {
-          event = mapper.readTree(data);
-        } catch (Exception malformed) {
-          continue;
-        }
-        String type = event.path("type").asText("");
-        switch (type) {
-          case "message_start" -> readUsage(event.path("message").path("usage"), usage, true);
-          case "message_delta" -> readUsage(event.path("usage"), usage, false);
-          case "content_block_delta" -> {
-            JsonNode delta = event.path("delta");
-            if ("text_delta".equals(delta.path("type").asText(""))) {
-              String piece = delta.path("text").asText("");
-              if (!piece.isEmpty()) {
-                text.append(piece);
-                onDelta.accept(piece);
+    readSse(
+        body,
+        event -> "message_stop".equals(event.path("type").asText("")),
+        event -> {
+          switch (event.path("type").asText("")) {
+            case "message_start" ->
+                readUsageField(event.path("message").path("usage"), usage, 0, "input_tokens");
+            case "message_delta" ->
+                readUsageField(event.path("usage"), usage, 1, "output_tokens");
+            case "content_block_delta" -> {
+              JsonNode delta = event.path("delta");
+              if ("text_delta".equals(delta.path("type").asText(""))) {
+                String piece = delta.path("text").asText("");
+                if (!piece.isEmpty()) {
+                  text.append(piece);
+                  onDelta.accept(piece);
+                }
               }
             }
+            case "error" -> throw new ApiException(
+                ErrorCode.DEPENDENCY_UNAVAILABLE,
+                org.springframework.http.HttpStatus.SERVICE_UNAVAILABLE,
+                "模型网关返回错误：" + event.path("error").path("message").asText("未知错误"));
+            default -> {
+              // ping 等事件与正文无关。
+            }
           }
-          case "message_stop" -> {
-            return rendered(text.toString(), evidenceSize, usage);
-          }
-          case "error" -> throw new ApiException(
-              ErrorCode.DEPENDENCY_UNAVAILABLE,
-              org.springframework.http.HttpStatus.SERVICE_UNAVAILABLE,
-              "模型网关返回错误：" + event.path("error").path("message").asText("未知错误"));
-          default -> {
-            // ping 等事件与正文无关。
-          }
-        }
-      }
-    }
+        });
     return rendered(text.toString(), evidenceSize, usage);
-  }
-
-  /** message_start 带 input_tokens，message_delta 带 output_tokens；缺哪个就保留 null。 */
-  private static void readUsage(JsonNode usage, Long[] target, boolean inputTokens) {
-    if (usage == null || !usage.isObject()) {
-      return;
-    }
-    String field = inputTokens ? "input_tokens" : "output_tokens";
-    if (usage.path(field).isNumber()) {
-      target[inputTokens ? 0 : 1] = usage.path(field).asLong();
-    }
   }
 
   private Rendered rendered(String text, int evidenceSize, Long[] usage) {
@@ -172,9 +100,10 @@ public class AnthropicAnswerModel extends GatewayAnswerModel {
   }
 
   /** 非流式响应解析，与改造前保持一致，供忽略 stream 的网关使用。 */
-  private Rendered parse(String body, int evidenceSize) {
+  @Override
+  Rendered parse(String body, int evidenceSize) {
     try {
-      JsonNode root = mapper.readTree(body);
+      JsonNode root = JSON.readTree(body);
       StringBuilder text = new StringBuilder();
       for (JsonNode block : root.path("content")) {
         if ("text".equals(block.path("type").asText())) {
@@ -182,17 +111,12 @@ public class AnthropicAnswerModel extends GatewayAnswerModel {
         }
       }
       JsonNode usage = root.path("usage");
-      Long input = usage.path("input_tokens").isMissingNode()
-          ? null : usage.path("input_tokens").asLong();
-      Long output = usage.path("output_tokens").isMissingNode()
-          ? null : usage.path("output_tokens").asLong();
+      Long input = tokenCount(usage.path("input_tokens"));
+      Long output = tokenCount(usage.path("output_tokens"));
       return new Rendered(
           text.toString(), parseCitations(text.toString(), evidenceSize), input, output);
     } catch (Exception ex) {
-      throw new ApiException(
-          ErrorCode.DEPENDENCY_UNAVAILABLE,
-          org.springframework.http.HttpStatus.SERVICE_UNAVAILABLE,
-          "模型网关响应无法解析");
+      throw gatewayUnparseable();
     }
   }
 }

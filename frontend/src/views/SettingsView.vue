@@ -82,6 +82,25 @@ const configEtag = ref('')
 const configAlias = ref('')
 const configCredential = ref('')
 const configProtocol = ref<ModelProtocol>('openai_compatible')
+const MODEL_PROTOCOL_OPTIONS: readonly {
+  label: string
+  value: ModelProtocol
+}[] = [
+  {
+    value: 'openai_compatible',
+    label: 'OpenAI 兼容协议（OpenAI / DeepSeek / 智谱 / 通义等）',
+  },
+  {
+    value: 'openai_responses',
+    label: 'OpenAI Responses 协议（/v1/responses，新版网关）',
+  },
+  { value: 'anthropic', label: 'Anthropic Messages 原生协议' },
+]
+const LOCAL_MAGPIE_BASE_URL = 'http://127.0.0.1:3425/v1'
+const LOCAL_MAGPIE_PROTOCOLS: readonly ModelProtocol[] = [
+  'openai_compatible',
+  'openai_responses',
+]
 const configBaseUrl = ref('')
 const configModelName = ref('')
 const configEnabled = ref(true)
@@ -373,9 +392,8 @@ async function submitConfig(): Promise<void> {
     }
     const baseUrl = new URL(address)
     const localMagpie =
-      (configProtocol.value === 'openai_compatible' ||
-        configProtocol.value === 'openai_responses') &&
-      address === 'http://127.0.0.1:3425/v1'
+      LOCAL_MAGPIE_PROTOCOLS.includes(configProtocol.value) &&
+      address === LOCAL_MAGPIE_BASE_URL
     if (
       (baseUrl.protocol !== 'https:' && !localMagpie) ||
       baseUrl.username ||
@@ -1126,17 +1144,7 @@ onUnmounted(() => memberSpacesRequest?.abort())
               v-model="configProtocol"
               :disabled="configBusy"
               label="协议"
-              :options="[
-                {
-                  value: 'openai_compatible',
-                  label: 'OpenAI 兼容协议（OpenAI / DeepSeek / 智谱 / 通义等）',
-                },
-                {
-                  value: 'openai_responses',
-                  label: 'OpenAI Responses 协议（/v1/responses，新版网关）',
-                },
-                { value: 'anthropic', label: 'Anthropic Messages 原生协议' },
-              ]"
+              :options="MODEL_PROTOCOL_OPTIONS"
             />
           </div>
           <div class="bk-field">

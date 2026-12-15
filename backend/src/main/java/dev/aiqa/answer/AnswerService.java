@@ -104,38 +104,8 @@ public class AnswerService {
       dev.aiqa.search.EmbeddingClient embeddings,
       dev.aiqa.search.VectorIndex vectors,
       AnswerStreams streams,
-      @org.springframework.beans.factory.annotation.Value("${aiqa.answer.evidence-max-count:10}")
-          int evidenceMaxCount,
-      @org.springframework.beans.factory.annotation.Value("${aiqa.answer.evidence-max-chars:800}")
-          int evidenceMaxChars,
-      @org.springframework.beans.factory.annotation.Value("${aiqa.retrieval.lexical-weight:0.45}")
-          double lexicalWeight,
-      @org.springframework.beans.factory.annotation.Value("${aiqa.retrieval.vector-weight:0.55}")
-          double vectorWeight,
-      @org.springframework.beans.factory.annotation.Value("${aiqa.retrieval.vector-floor-ratio:0.75}")
-          double vectorFloorRatio,
-      @org.springframework.beans.factory.annotation.Value("${aiqa.retrieval.rerank.term-weight:2}")
-          int rankTermWeight,
-      @org.springframework.beans.factory.annotation.Value("${aiqa.retrieval.rerank.numeric-weight:1}")
-          int rankNumericWeight,
-      @org.springframework.beans.factory.annotation.Value("${aiqa.retrieval.rerank.clause-weight:0}")
-          int rankClauseWeight,
-      @org.springframework.beans.factory.annotation.Value("${aiqa.retrieval.rerank.version-weight:0}")
-          int rankVersionWeight,
-      @org.springframework.beans.factory.annotation.Value("${aiqa.answer.rerank:true}")
-          boolean rerankEnabled,
-      @org.springframework.beans.factory.annotation.Value("${aiqa.answer.rerank-candidates:10}")
-          int rerankCandidates,
-      @org.springframework.beans.factory.annotation.Value("${aiqa.retrieval.candidate-limit:24}")
-          int candidateLimit,
-      @org.springframework.beans.factory.annotation.Value("${aiqa.retrieval.vector-top:60}")
-          int vectorTop,
-      @org.springframework.beans.factory.annotation.Value("${aiqa.retrieval.per-document-chunks:3}")
-          int perDocumentChunks,
-      @org.springframework.beans.factory.annotation.Value("${aiqa.retrieval.fusion:weighted}")
-          String fusionMode,
-      @org.springframework.beans.factory.annotation.Value("${aiqa.retrieval.rrf-k:60}")
-          int rrfK) {
+      dev.aiqa.settings.AnswerProperties answerProperties,
+      dev.aiqa.settings.RetrievalProperties retrievalProperties) {
     this.jdbc = jdbc;
     this.keywords = keywords;
     this.questions = questions;
@@ -149,35 +119,17 @@ public class AnswerService {
     this.embeddings = embeddings;
     this.vectors = vectors;
     this.streams = streams;
-    this.evidenceMaxCount = Math.max(1, evidenceMaxCount);
-    this.evidenceMaxChars = Math.max(200, evidenceMaxChars);
-    this.weights = new HybridRanker.Weights(lexicalWeight, vectorWeight, vectorFloorRatio);
-    this.candidateLimit = Math.max(1, candidateLimit);
-    this.vectorTop = Math.max(1, vectorTop);
-    this.perDocumentChunks = Math.max(1, perDocumentChunks);
-    this.fusion = parseFusion(fusionMode);
-    this.rrfK = Math.max(0, rrfK);
-    this.termWeights = new EvidenceSupport.TermWeights(
-        rankTermWeight, rankNumericWeight, rankClauseWeight, rankVersionWeight);
-    this.rerankEnabled = rerankEnabled;
-    this.rerankCandidates = Math.max(1, rerankCandidates);
-  }
-
-  /**
-   * 解析融合模式配置：只认 weighted 与 rrf（大小写不敏感）。
-   *
-   * <p>空值按默认 weighted；拼错时启动即报错，避免配置写错却静默退回旧行为。
-   */
-  private static HybridRanker.Fusion parseFusion(String value) {
-    if (value == null || value.isBlank()) {
-      return HybridRanker.Fusion.WEIGHTED;
-    }
-    return switch (value.strip().toLowerCase(java.util.Locale.ROOT)) {
-      case "weighted" -> HybridRanker.Fusion.WEIGHTED;
-      case "rrf" -> HybridRanker.Fusion.RRF;
-      default -> throw new IllegalArgumentException(
-          "aiqa.retrieval.fusion 只支持 weighted 或 rrf：" + value);
-    };
+    this.evidenceMaxCount = Math.max(1, answerProperties.evidenceMaxCount());
+    this.evidenceMaxChars = Math.max(200, answerProperties.evidenceMaxChars());
+    this.weights = retrievalProperties.weights();
+    this.candidateLimit = Math.max(1, retrievalProperties.candidateLimit());
+    this.vectorTop = Math.max(1, retrievalProperties.vectorTop());
+    this.perDocumentChunks = Math.max(1, retrievalProperties.perDocumentChunks());
+    this.fusion = retrievalProperties.fusionMode();
+    this.rrfK = Math.max(0, retrievalProperties.rrfK());
+    this.termWeights = retrievalProperties.termWeights();
+    this.rerankEnabled = answerProperties.rerank();
+    this.rerankCandidates = Math.max(1, answerProperties.rerankCandidates());
   }
 
   public record EvidenceCandidate(
@@ -275,13 +227,17 @@ public class AnswerService {
       }
       candidates.add(new HybridRanker.VectorCandidate<>(candidate(row), embedding));
     }
-    // 只保留最相似的一批，避免把整个空间的向量都参与排序。
-    candidates.sort((left, right) -> Double.compare(
-        dev.aiqa.search.EmbeddingClient.cosine(queryVector, right.embedding()),
-        dev.aiqa.search.EmbeddingClient.cosine(queryVector, left.embedding())));
-    return candidates.size() > vectorTop
-        ? candidates.subList(0, vectorTop)
-        : candidates;
+    if (!ann) {
+      // 内存扫描没有数据库排序，只能在应用内按余弦排序并截断到 vectorTop。
+      // ANN 模式 SQL 已按 embedding_vec <=> query 排序并 LIMIT vectorTop，不再重复排序。
+      candidates.sort((left, right) -> Double.compare(
+          dev.aiqa.search.EmbeddingClient.cosine(queryVector, right.embedding()),
+          dev.aiqa.search.EmbeddingClient.cosine(queryVector, left.embedding())));
+      return candidates.size() > vectorTop
+          ? candidates.subList(0, vectorTop)
+          : candidates;
+    }
+    return candidates;
   }
 
   /** 候选查询的公共骨架：授权、当前发布、快照与助手绑定条件完全一致，只切换过滤与排序。 */
@@ -292,11 +248,12 @@ public class AnswerService {
     String filter =
         !withEmbedding
             ? KeywordSearch.MATCH
-            : ann ? "c.embedding_vec IS NOT NULL" : "c.embedding IS NOT NULL";
+            : ann ? "c.embedding_vec IS NOT NULL AND c.embedding IS NOT NULL"
+                : "c.embedding IS NOT NULL";
     String order =
         !withEmbedding
             ? KeywordSearch.SCORE + " DESC, s.id, v.id, c.ordinal"
-            : ann ? "c.embedding_vec <=> CAST(:queryVec AS vector)" : "c.id";
+            : ann ? "c.embedding_vec <=> CAST(:queryVec AS vector), c.id" : "c.id";
     String sql =
         """
         SELECT s.id AS space_id, pub.id AS publication_id, pub.epoch,
@@ -739,11 +696,12 @@ public class AnswerService {
     if (gateway == null) {
       return models.get("fakeAnswerModel");
     }
-    String bean = switch (gateway.protocol()) {
-      case "openai_compatible" -> "openAiCompatibleAnswerModel";
-      case "openai_responses" -> "openAiResponsesAnswerModel";
-      case "anthropic" -> "anthropicAnswerModel";
-      default -> "fakeAnswerModel";
+    dev.aiqa.settings.ModelProtocol protocol =
+        dev.aiqa.settings.ModelProtocol.fromId(gateway.protocol());
+    String bean = protocol == null ? "fakeAnswerModel" : switch (protocol) {
+      case OPENAI_COMPATIBLE -> "openAiCompatibleAnswerModel";
+      case OPENAI_RESPONSES -> "openAiResponsesAnswerModel";
+      case ANTHROPIC -> "anthropicAnswerModel";
     };
     AnswerModel adapter = models.get(bean);
     return adapter != null ? adapter : models.get("fakeAnswerModel");

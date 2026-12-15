@@ -7,19 +7,26 @@ import java.io.FilterInputStream;
 import java.io.IOException;
 import java.io.InputStream;
 import java.io.InputStreamReader;
+import java.net.URI;
 import java.net.http.HttpClient;
+import java.net.http.HttpRequest;
+import java.net.http.HttpResponse;
 import java.nio.charset.StandardCharsets;
 import java.time.Duration;
 import java.util.List;
+import java.util.Locale;
 import java.util.Map;
 import java.util.concurrent.Executors;
 import java.util.concurrent.ScheduledExecutorService;
 import java.util.concurrent.ScheduledFuture;
 import java.util.concurrent.TimeUnit;
 import java.util.function.Consumer;
+import java.util.function.Predicate;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 import org.springframework.core.env.Environment;
+import tools.jackson.databind.JsonNode;
+import tools.jackson.databind.ObjectMapper;
 
 /**
  * 真实模型网关适配器的公共骨架：凭据解析、引用标注、占位符替换、错误归一化。
@@ -39,19 +46,135 @@ public abstract class GatewayAnswerModel implements AnswerModel {
             return thread;
           });
 
+  /** 解析后的协议实现钩子：端点、请求体、流式与非流式响应解析。 */
+  abstract String endpoint(String baseUrl);
+
+  /** 协议请求体 JSON；systemPrompt 已包含模板与引用规则。 */
+  abstract String payload(String modelName, String systemPrompt, String question);
+
+  /** 解析一次 SSE 流式响应。 */
+  abstract Rendered parseStream(InputStream body, int evidenceSize, Consumer<String> onDelta)
+      throws IOException;
+
+  /** 解析非流式响应（网关忽略 stream 参数时）。 */
+  abstract Rendered parse(String body, int evidenceSize);
+
+  /** 默认 Bearer 鉴权；Anthropic 原生协议覆盖为 x-api-key + anthropic-version。 */
+  void applyAuth(HttpRequest.Builder builder, String credential) {
+    builder.header("Authorization", "Bearer " + credential);
+  }
+
   /**
-   * 各协议适配器实现真实调用：网关地址 / 模型名 / 凭据引用由默认模型配置提供。
+   * 各协议共享的真实调用流程：凭据解析、渲染模板、发请求、状态码检查、流式/非流式分流与错误归一化。
    *
    * <p>模型每产生一段文本就交给 {@code onDelta}，调用方据此推给前端；
    * 返回值仍是完整回答，引用与用量在流结束后统一计算。
    */
-  abstract Rendered ask(
+  public final Rendered ask(
       String baseUrl, String modelName, String credentialRef,
       String question, String template, List<EvidenceSource> evidence,
-      Consumer<String> onDelta);
+      Consumer<String> onDelta) {
+    String key = resolveCredential(environment, credentialRef);
+    String system = renderTemplate(template, question, evidence) + CITATION_RULE;
+    HttpRequest.Builder builder = HttpRequest.newBuilder(URI.create(endpoint(baseUrl)))
+        .timeout(timeout)
+        .header("Content-Type", "application/json")
+        .POST(HttpRequest.BodyPublishers.ofString(payload(modelName, system, question)));
+    applyAuth(builder, key);
+    HttpRequest request = builder.build();
+    HttpResponse<InputStream> response;
+    try {
+      response = http.send(request, HttpResponse.BodyHandlers.ofInputStream());
+    } catch (Exception ex) {
+      throw gatewayUnreachable();
+    }
+    try (InputStream body = response.body()) {
+      if (response.statusCode() / 100 != 2) {
+        throw gatewayError(response.statusCode());
+      }
+      String contentType =
+          response.headers().firstValue("content-type").orElse("").toLowerCase(Locale.ROOT);
+      if (contentType.contains("json")) {
+        // 网关忽略了 stream：一次性取完整回答，仍按一段增量下发，前端表现一致。
+        String whole = new String(guardedBody(body).readAllBytes(), StandardCharsets.UTF_8);
+        Rendered rendered = parse(whole, evidence.size());
+        if (!rendered.text().isEmpty()) {
+          onDelta.accept(rendered.text());
+        }
+        return rendered;
+      }
+      return parseStream(body, evidence.size(), onDelta);
+    } catch (ApiException ex) {
+      throw ex;
+    } catch (Exception ex) {
+      throw gatewayUnreachable();
+    }
+  }
 
   /** 主流引用标注：证据编号 1 起始，模型在正文中以 [n] 标注。 */
   static final Pattern CITED = Pattern.compile("\\[(\\d{1,2})\\]");
+
+  /** 协议适配器共享的 JSON 解析器（ObjectMapper 线程安全，配置不变）。 */
+  static final ObjectMapper JSON = new ObjectMapper();
+
+  /** 序列化请求体；失败属于编程错误，统一转成 IllegalStateException。 */
+  static String json(Object value) {
+    try {
+      return JSON.writeValueAsString(value);
+    } catch (Exception ex) {
+      throw new IllegalStateException(ex);
+    }
+  }
+
+  /** 读取用量对象里的单个数值字段；缺失或非数值时保持未上报（null）。 */
+  static void readUsageField(JsonNode usage, Long[] target, int slot, String field) {
+    if (usage == null || !usage.isObject()) {
+      return;
+    }
+    if (usage.path(field).isNumber()) {
+      target[slot] = usage.path(field).asLong();
+    }
+  }
+
+  /** 非流式响应的 token 数；缺失或 null 时返回 null（不记为 0）。 */
+  static Long tokenCount(JsonNode node) {
+    return node != null && node.isNumber() ? node.asLong() : null;
+  }
+
+  /**
+   * 逐行读取 SSE：只处理 data 行，跳过空行与无法解析的分片；data 为 [DONE] 或 stop 命中时结束。
+   *
+   * <p>三个协议的事件格式不同，但「跳过非 data 行、忽略坏分片、到 [DONE] 停」是共用的；
+   * 这里只做读取与解析，事件语义由各协议自己在回调里处理。
+   */
+  final void readSse(InputStream body, Predicate<JsonNode> stop, Consumer<JsonNode> onEvent)
+      throws IOException {
+    try (BufferedReader reader = streamReader(body)) {
+      String line;
+      while ((line = reader.readLine()) != null) {
+        if (!line.startsWith("data:")) {
+          continue;
+        }
+        String data = line.substring(5).strip();
+        if (data.isEmpty()) {
+          continue;
+        }
+        if ("[DONE]".equals(data)) {
+          break;
+        }
+        JsonNode event;
+        try {
+          event = JSON.readTree(data);
+        } catch (Exception malformed) {
+          continue;
+        }
+        if (stop != null && stop.test(event)) {
+          break;
+        }
+        onEvent.accept(event);
+      }
+    }
+  }
 
   final HttpClient http;
   final Duration timeout;
@@ -109,7 +232,8 @@ public abstract class GatewayAnswerModel implements AnswerModel {
     }
   }
 
-  String resolveCredential(String credentialRef) {
+  /** 按凭据引用取服务端登记的密钥；缺失时按依赖不可用处理，判定器与回答适配器共用。 */
+  static String resolveCredential(Environment environment, String credentialRef) {
     String suffix = credentialRef.replaceAll("[^A-Za-z0-9]", "_").toLowerCase(java.util.Locale.ROOT);
     String propertyName = "aiqa.model.credentials." + suffix;
     String value = environment.getProperty(propertyName);
@@ -182,6 +306,18 @@ public abstract class GatewayAnswerModel implements AnswerModel {
         ErrorCode.DEPENDENCY_UNAVAILABLE,
         org.springframework.http.HttpStatus.SERVICE_UNAVAILABLE,
         "模型网关返回 HTTP " + status + "，请检查网关地址与凭据配置");
+  }
+
+  /** 网关响应无法解析时的统一错误；协议可传入更具体的文案。 */
+  ApiException gatewayUnparseable() {
+    return gatewayUnparseable("模型网关响应无法解析");
+  }
+
+  ApiException gatewayUnparseable(String message) {
+    return new ApiException(
+        ErrorCode.DEPENDENCY_UNAVAILABLE,
+        org.springframework.http.HttpStatus.SERVICE_UNAVAILABLE,
+        message);
   }
 
   ApiException gatewayUnreachable() {

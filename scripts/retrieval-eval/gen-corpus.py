@@ -26,7 +26,6 @@
 
 import argparse
 import json
-import random
 import re
 from dataclasses import dataclass, field
 from pathlib import Path
@@ -547,7 +546,7 @@ def verify_evidence(root: Path, cases: list[dict]) -> tuple[int, list[str]]:
     return checked, failures
 
 
-def build_document(topic: Topic, doc_type: tuple[str, str, str, str], rng: random.Random) -> tuple[str, str]:
+def build_document(topic: Topic, doc_type: tuple[str, str, str, str]) -> tuple[str, str]:
     """按主题与文档类型拼一份制度文本；返回 (正文, 版本号)。
 
     结构约定：每条事实只在文件里出现一次——前两条放在开头章节，后三条放在主体章节，
@@ -624,7 +623,7 @@ def build_document(topic: Topic, doc_type: tuple[str, str, str, str], rng: rando
 
 
 def build_cases(
-    topic: Topic, topic_index: int, docs: list[dict], rng: random.Random
+    topic: Topic, topic_index: int, docs: list[dict]
 ) -> list[dict]:
     """从事实条目生成题卡：精确条款、口语改写、复合问题、无答案，每个主题 10 道。
 
@@ -691,11 +690,9 @@ def build_cases(
 def main() -> None:
     parser = argparse.ArgumentParser(description='生成检索评测用合成制度语料')
     parser.add_argument('--out', default=str(Path(__file__).parent / 'corpus'), help='输出目录')
-    parser.add_argument('--seed', type=int, default=20261214, help='随机种子，保证可复现')
     args = parser.parse_args()
 
     root = Path(args.out)
-    rng = random.Random(args.seed)
     manifest: list[dict] = []
     cases: list[dict] = []
     estimated_chunks = 0
@@ -704,7 +701,7 @@ def main() -> None:
         space = f'评测语料·{topic.name}'
         docs: list[dict] = []
         for doc_type in DOC_TYPES:
-            body, version = build_document(topic, doc_type, rng)
+            body, version = build_document(topic, doc_type)
             filename = f'FIN-{topic.code}_{topic.name}_{doc_type[1]}_v{version}.md'
             target = root / 'docs' / space / filename
             target.parent.mkdir(parents=True, exist_ok=True)
@@ -721,7 +718,7 @@ def main() -> None:
             }
             docs.append(doc)
             manifest.append(doc)
-        cases.extend(build_cases(topic, topic_index, docs, rng))
+        cases.extend(build_cases(topic, topic_index, docs))
 
     split_counts = {
         'tune': {'cases': 0, 'annotated': 0},
@@ -736,7 +733,6 @@ def main() -> None:
 
     summary = {
         'generatedBy': 'scripts/retrieval-eval/gen-corpus.py',
-        'seed': args.seed,
         'topics': len(TOPICS),
         'documents': len(manifest),
         'totalChars': sum(doc['chars'] for doc in manifest),

@@ -8,6 +8,7 @@ import dev.aiqa.common.PageQuery;
 import dev.aiqa.common.PageView;
 import dev.aiqa.persistence.IdempotencyRepository;
 import dev.aiqa.settings.ModelConfigRepository;
+import dev.aiqa.settings.ModelProtocol;
 import java.util.List;
 import java.net.URI;
 import java.util.UUID;
@@ -64,8 +65,6 @@ public class ModelConfigController {
         row.modelName());
   }
 
-  private static final List<String> PROTOCOLS =
-      List.of("openai_compatible", "openai_responses", "anthropic");
   private static final URI LOCAL_MAGPIE = URI.create("http://127.0.0.1:3425/v1");
 
   private static void validateInput(ConfigInput input) {
@@ -75,9 +74,10 @@ public class ModelConfigController {
     if (input.credentialRef() == null || input.credentialRef().isBlank()) {
       throw ApiException.invalid("凭据引用不能为空（只允许服务端登记的不透明标识）");
     }
-    String protocol = input.protocol() == null ? "openai_compatible" : input.protocol();
-    if (!PROTOCOLS.contains(protocol)) {
-      throw ApiException.invalid("协议仅支持 openai_compatible、openai_responses、anthropic");
+    String protocol = input.protocol() == null ? ModelProtocol.OPENAI_COMPATIBLE.id() : input.protocol();
+    ModelProtocol resolved = ModelProtocol.fromId(protocol);
+    if (resolved == null) {
+      throw ApiException.invalid("协议仅支持 " + String.join("、", ModelProtocol.ids()));
     }
     if (input.baseUrl() == null || input.baseUrl().isBlank()) {
       throw ApiException.invalid("网关地址不能为空");
@@ -88,8 +88,7 @@ public class ModelConfigController {
     try {
       URI uri = URI.create(input.baseUrl().strip());
       // 本机 Magpie 地址对两种 OpenAI 系协议都放行：它现在只提供 /v1/responses。
-      boolean localMagpie = ("openai_compatible".equals(protocol)
-          || "openai_responses".equals(protocol)) && LOCAL_MAGPIE.equals(uri);
+      boolean localMagpie = resolved.openAiFamily() && LOCAL_MAGPIE.equals(uri);
       if ((!"https".equalsIgnoreCase(uri.getScheme()) && !localMagpie)
           || uri.getHost() == null
           || uri.getUserInfo() != null

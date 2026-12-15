@@ -2,9 +2,11 @@ package dev.aiqa;
 
 import org.springframework.boot.WebApplicationType;
 import org.springframework.boot.autoconfigure.SpringBootApplication;
+import org.springframework.boot.context.properties.ConfigurationPropertiesScan;
 import org.springframework.boot.builder.SpringApplicationBuilder;
 
 @SpringBootApplication
+@ConfigurationPropertiesScan
 public class BackendApplication {
 
   /**
