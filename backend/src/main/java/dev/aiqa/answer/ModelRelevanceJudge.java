@@ -7,6 +7,7 @@ import java.net.http.HttpResponse;
 import java.time.Duration;
 import java.util.List;
 import java.util.Map;
+import dev.aiqa.settings.ModelProtocol;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.core.env.Environment;
 import org.springframework.stereotype.Component;
@@ -77,7 +78,7 @@ public class ModelRelevanceJudge implements RelevanceJudge {
   /** 判定不可用时是否放行：closed（默认）按无依据拒答，open 继续回答。 */
   private final String failureMode;
   private final HttpClient http = HttpClient.newBuilder().connectTimeout(Duration.ofSeconds(5)).build();
-  private final ObjectMapper mapper = new ObjectMapper();
+  private static final ObjectMapper MAPPER = new ObjectMapper();
 
   public ModelRelevanceJudge(
       Environment environment,
@@ -115,18 +116,8 @@ public class ModelRelevanceJudge implements RelevanceJudge {
     }
     String user = userPrompt(question, evidenceTexts);
     try {
-      String endpoint = askEndpoint(model);
-      HttpRequest.Builder builder = HttpRequest.newBuilder(URI.create(endpoint))
-          .timeout(timeout)
-          .header("Content-Type", "application/json")
-          .POST(HttpRequest.BodyPublishers.ofString(payload(model, user)));
-      if ("anthropic".equals(model.protocol())) {
-        builder.header("x-api-key", credential(model.credentialRef()))
-            .header("anthropic-version", "2023-06-01");
-      } else {
-        builder.header("Authorization", "Bearer " + credential(model.credentialRef()));
-      }
-      HttpResponse<String> response = sendWithRetry(builder.build(), endpoint);
+      HttpRequest request = buildRequest(model, SYSTEM_PROMPT, user);
+      HttpResponse<String> response = sendWithRetry(request, askEndpoint(model));
       if (response.statusCode() / 100 != 2) {
         return counted(unavailable("HTTP " + response.statusCode()));
       }
@@ -153,12 +144,6 @@ public class ModelRelevanceJudge implements RelevanceJudge {
     }
   }
 
-  /**
-   * 判定不可用的统一出口。
-   *
-   * <p>默认 {@code closed}：判定没跑成就不当作「有依据」，宁可返回无依据，也不让网关抖动
-   * 把可能编造的回答放过去；配置 {@code open} 可恢复失败开放。
-   */
   /**
    * 发送判定请求；传输层失败或网关 5xx/429 时重试一次。
    *
@@ -192,6 +177,12 @@ public class ModelRelevanceJudge implements RelevanceJudge {
     return status == 429 || status / 100 == 5;
   }
 
+  /**
+   * 判定不可用的统一出口。
+   *
+   * <p>默认 {@code closed}：判定没跑成就不当作「有依据」，宁可返回无依据，也不让网关抖动
+   * 把可能编造的回答放过去；配置 {@code open} 可恢复失败开放。
+   */
   private Verdict unavailable(String reason) {
     if ("open".equals(failureMode)) {
       return Verdict.unavailable(reason);
@@ -209,12 +200,22 @@ public class ModelRelevanceJudge implements RelevanceJudge {
     return verdict;
   }
 
+  /** 协议取值归一：未知或缺失按 chat/completions 处理（与改造前的默认分支一致）。 */
+  private static ModelProtocol protocolOf(String protocol) {
+    ModelProtocol resolved = ModelProtocol.fromId(protocol);
+    return resolved == null ? ModelProtocol.OPENAI_COMPATIBLE : resolved;
+  }
+
+  private static ModelProtocol protocolOf(Model model) {
+    return protocolOf(model.protocol());
+  }
+
   private String askEndpoint(Model model) {
     String base = model.baseUrl().replaceAll("/+$", "");
-    return switch (model.protocol()) {
-      case "anthropic" -> base + "/v1/messages";
-      case "openai_responses" -> base + "/responses";
-      default -> base + "/chat/completions";
+    return switch (protocolOf(model)) {
+      case ANTHROPIC -> base + "/v1/messages";
+      case OPENAI_RESPONSES -> base + "/responses";
+      case OPENAI_COMPATIBLE -> base + "/chat/completions";
     };
   }
 
@@ -224,16 +225,14 @@ public class ModelRelevanceJudge implements RelevanceJudge {
 
   /** 把判定/复核请求组装成网关需要的最小 JSON 请求体（三种协议的差异都在这里收敛）。 */
   private String payload(Model model, String system, String user) {
-    Map<String, Object> body;
-    if ("anthropic".equals(model.protocol())) {
-      body = Map.of(
+    Map<String, Object> body = switch (protocolOf(model)) {
+      case ANTHROPIC -> Map.of(
           "model", model.modelName(),
           "max_tokens", 200,
           "system", system,
           "messages", List.of(Map.of("role", "user", "content", user)));
-    } else if ("openai_responses".equals(model.protocol())) {
       // Responses 协议：系统提示走 instructions，输入走 input，长度上限是 max_output_tokens。
-      body = Map.of(
+      case OPENAI_RESPONSES -> Map.of(
           "model", model.modelName(),
           "temperature", 0,
           // 带推理的模型会先输出思考过程再给 JSON；上限给得太小（曾设 300）会把 JSON 截断，
@@ -242,16 +241,30 @@ public class ModelRelevanceJudge implements RelevanceJudge {
           "max_output_tokens", 4000,
           "instructions", system,
           "input", user);
-    } else {
-      body = Map.of(
+      case OPENAI_COMPATIBLE -> Map.of(
           "model", model.modelName(),
           "temperature", 0,
           "max_tokens", 200,
           "messages", List.of(
               Map.of("role", "system", "content", system),
               Map.of("role", "user", "content", user)));
+    };
+    return GatewayAnswerModel.json(body);
+  }
+
+  /** 按协议组装判定/复核请求：端点、请求体与鉴权头只在这里写一份。 */
+  private HttpRequest buildRequest(Model model, String system, String user) {
+    HttpRequest.Builder builder = HttpRequest.newBuilder(URI.create(askEndpoint(model)))
+        .timeout(timeout)
+        .header("Content-Type", "application/json")
+        .POST(HttpRequest.BodyPublishers.ofString(payload(model, system, user)));
+    String key = GatewayAnswerModel.resolveCredential(environment, model.credentialRef());
+    if (protocolOf(model) == ModelProtocol.ANTHROPIC) {
+      builder.header("x-api-key", key).header("anthropic-version", "2023-06-01");
+    } else {
+      builder.header("Authorization", "Bearer " + key);
     }
-    return mapper.writeValueAsString(body);
+    return builder.build();
   }
 
   /**
@@ -261,34 +274,17 @@ public class ModelRelevanceJudge implements RelevanceJudge {
   private String groundedQuote(Model model, String question, List<String> evidenceTexts) {
     try {
       String prompt = userPrompt(question, evidenceTexts);
-      HttpRequest.Builder builder = HttpRequest.newBuilder(URI.create(askEndpoint(model)))
-          .timeout(timeout)
-          .header("Content-Type", "application/json")
-          .POST(HttpRequest.BodyPublishers.ofString(payload(model, RECHECK_PROMPT, prompt)));
-      if ("anthropic".equals(model.protocol())) {
-        builder.header("x-api-key", credential(model.credentialRef()))
-            .header("anthropic-version", "2023-06-01");
-      } else {
-        builder.header("Authorization", "Bearer " + credential(model.credentialRef()));
-      }
-      HttpResponse<String> response = http.send(builder.build(), HttpResponse.BodyHandlers.ofString());
+      HttpResponse<String> response = http.send(
+          buildRequest(model, RECHECK_PROMPT, prompt), HttpResponse.BodyHandlers.ofString());
       if (response.statusCode() / 100 != 2) {
         return null;
       }
-      String content;
-      JsonNode root = mapper.readTree(response.body());
-      if ("anthropic".equals(model.protocol())) {
-        content = root.path("content").path(0).path("text").asText("");
-      } else if ("openai_responses".equals(model.protocol())) {
-        content = responsesText(root);
-      } else {
-        content = root.path("choices").path(0).path("message").path("content").asText("");
-      }
-      String json = jsonObject(content);
-      if (json == null) {
+      String content = contentText(MAPPER.readTree(response.body()), model.protocol());
+      JsonNode quoteRoot = firstJsonOrAny(content, "quote");
+      if (quoteRoot == null) {
         return null;
       }
-      String quote = mapper.readTree(json).path("quote").asText("").strip();
+      String quote = quoteRoot.path("quote").asText("").strip();
       if (quote.length() < 8 || quote.chars().noneMatch(Character::isDigit)) {
         log.info("判定复核未命中：引用为空或不含数字：{}", abbreviate(quote, 60));
         return null;
@@ -328,23 +324,14 @@ public class ModelRelevanceJudge implements RelevanceJudge {
 
   Verdict parse(String body, String protocol) {
     String content;
-    Long input = null;
-    Long output = null;
+    Long input;
+    Long output;
     try {
-      JsonNode root = mapper.readTree(body);
-      if ("anthropic".equals(protocol)) {
-        content = root.path("content").path(0).path("text").asText("");
-        input = optionalLong(root.path("usage").path("input_tokens"));
-        output = optionalLong(root.path("usage").path("output_tokens"));
-      } else if ("openai_responses".equals(protocol)) {
-        content = responsesText(root);
-        input = optionalLong(root.path("usage").path("input_tokens"));
-        output = optionalLong(root.path("usage").path("output_tokens"));
-      } else {
-        content = root.path("choices").path(0).path("message").path("content").asText("");
-        input = optionalLong(root.path("usage").path("prompt_tokens"));
-        output = optionalLong(root.path("usage").path("completion_tokens"));
-      }
+      JsonNode root = MAPPER.readTree(body);
+      content = contentText(root, protocol);
+      Long[] usage = readUsage(root, protocol);
+      input = usage[0];
+      output = usage[1];
     } catch (RuntimeException ex) {
       return unavailable("判定响应无法解析");
     }
@@ -386,30 +373,30 @@ public class ModelRelevanceJudge implements RelevanceJudge {
   }
 
   /**
-   * 从 Responses 响应里取文本：只认 type=message 的 output_text。
-   *
-   * <p>带推理的模型会把 reasoning 项排在 output 前面，它的 summary 是推理摘要，不能当判定内容。
+   * 按协议取出模型文本。Responses 只认 message 的 output_text（reasoning 的 summary 不是回答），
+   * 与回答适配器共用同一实现，避免两处遍历逻辑分叉。
    */
-  private static String responsesText(JsonNode root) {
-    StringBuilder text = new StringBuilder();
-    for (JsonNode item : root.path("output")) {
-      if (!"message".equals(item.path("type").asText(""))) {
-        continue;
-      }
-      for (JsonNode part : item.path("content")) {
-        if ("output_text".equals(part.path("type").asText("")) && part.path("text").isTextual()) {
-          text.append(part.path("text").asString());
-        }
-      }
-    }
-    return text.toString();
+  private static String contentText(JsonNode root, String protocol) {
+    return switch (protocolOf(protocol)) {
+      case ANTHROPIC -> root.path("content").path(0).path("text").asText("");
+      case OPENAI_RESPONSES -> OpenAiResponsesAnswerModel.answerText(root);
+      case OPENAI_COMPATIBLE ->
+          root.path("choices").path(0).path("message").path("content").asText("");
+    };
+  }
+
+  /** 按协议读取 input/output token 数：Anthropic 与 Responses 用 input/output，chat 用 prompt/completion。 */
+  private static Long[] readUsage(JsonNode root, String protocol) {
+    JsonNode usage = root.path("usage");
+    boolean inputOutputNames = protocolOf(protocol) != ModelProtocol.OPENAI_COMPATIBLE;
+    return new Long[] {
+      optionalLong(usage.path(inputOutputNames ? "input_tokens" : "prompt_tokens")),
+      optionalLong(usage.path(inputOutputNames ? "output_tokens" : "completion_tokens"))
+    };
   }
 
   private static Boolean readSufficient(String content) {
-    JsonNode root = firstJson(content, "sufficient");
-    if (root == null) {
-      root = firstJson(content, null);
-    }
+    JsonNode root = firstJsonOrAny(content, "sufficient");
     if (root == null) {
       return null;
     }
@@ -442,11 +429,14 @@ public class ModelRelevanceJudge implements RelevanceJudge {
   }
 
   private static String readReason(String content) {
-    JsonNode root = firstJson(content, "reason");
-    if (root == null) {
-      root = firstJson(content, null);
-    }
+    JsonNode root = firstJsonOrAny(content, "reason");
     return root == null ? "" : root.path("reason").asText("");
+  }
+
+  /** 先找含指定字段的对象；找不到再退回第一个可解析对象（兼容字段嵌在 data 里的写法）。 */
+  private static JsonNode firstJsonOrAny(String content, String field) {
+    JsonNode root = firstJson(content, field);
+    return root != null ? root : firstJson(content, null);
   }
 
   /**
@@ -462,7 +452,7 @@ public class ModelRelevanceJudge implements RelevanceJudge {
     }
     for (String candidate : jsonCandidates(content)) {
       try {
-        JsonNode node = new ObjectMapper().readTree(candidate);
+        JsonNode node = MAPPER.readTree(candidate);
         if (node.isObject() && (field == null || node.has(field))) {
           return node;
         }
@@ -510,28 +500,8 @@ public class ModelRelevanceJudge implements RelevanceJudge {
     return candidates;
   }
 
-  /** 允许模型在 JSON 前后带上解释；只取最外层的一对花括号。 */
-  private static String jsonObject(String content) {
-    if (content == null) {
-      return null;
-    }
-    int start = content.indexOf('{');
-    int end = content.lastIndexOf('}');
-    return start < 0 || end <= start ? null : content.substring(start, end + 1);
-  }
-
   private static Long optionalLong(JsonNode node) {
     return node.isMissingNode() || node.isNull() ? null : node.asLong();
-  }
-
-  private String credential(String credentialRef) {
-    String suffix = credentialRef == null ? "" : credentialRef.replaceAll("[^A-Za-z0-9]", "_")
-        .toLowerCase(java.util.Locale.ROOT);
-    String value = environment.getProperty("aiqa.model.credentials." + suffix);
-    if (value == null || value.isBlank()) {
-      throw new IllegalStateException("服务端未配置凭据引用 " + credentialRef);
-    }
-    return value;
   }
 
   private static boolean isBlank(String value) {

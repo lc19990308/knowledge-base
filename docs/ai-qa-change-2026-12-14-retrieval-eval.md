@@ -22,7 +22,7 @@
 关键设计：
 
 1. **复用项目类，不重写打分**：分词用 `ChineseAnalyzer`，词法 SQL 与 `KeywordSearch.SCORE` 一致，混合排序默认直接调用线上 `HybridRanker.merge`，余弦用 `EmbeddingClient.cosine`。脚本只负责取数、串流程、算指标。
-2. **权重扫参有明确边界**：传默认权重（0.45/0.55）时走线上 `HybridRanker.merge`，保证逐字节一致；传其他权重时走脚本内同构实现 `mergeWithWeights`，输出里标注 `weightsImpl=script-isomorphic`，提醒线上默认权重仍是写死的常量（P1 才配置化）。
+2. **权重扫参有明确边界**：传默认权重（0.45/0.55）时走线上 `HybridRanker.merge`，保证逐字节一致；传其他权重时走脚本内同构实现 `mergeWithWeights`，输出里标注 `weightsImpl=script-isomorphic`，提醒线上默认权重仍是写死的常量（P1 才配置化）。**2026-12-15 重构后脚本内同构实现已删除，权重与融合模式全部委托线上 `HybridRanker`，`weightsImpl` 字段一并移除。**
 3. **只读**：只发 `SELECT`，连接设 `setReadOnly(true)`；不模拟授权与助手绑定，作用域就是 `--space` 那个空间的当前发布快照，README 里写明这条边界由集成测试覆盖。
 4. **可回放**：题卡、参数、逐题排名都进 JSON，同一份数据跑两次应逐字节一致。
 

@@ -141,6 +141,14 @@ export async function runModelProtocol({ admin, api, step, runId }) {
         ],
       )
 
+      // 清理：删除本次创建的停用模型配置，避免测试数据在库里累积。
+      // If-Match 取自创建响应的 ETag（带引号强 ETag，原样回传）。
+      await api(admin, `/model-configs/${created.id}`, {
+        method: 'DELETE',
+        status: 204,
+        headers: { 'If-Match': response.headers.etag },
+      })
+
       return {
         options: optionLabels,
         protocol: created.protocol,

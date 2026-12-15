@@ -449,81 +449,18 @@ public final class RetrievalEval {
 
 
   /**
-   * 混合排序入口。
-   *
-   * <p>默认权重（0.45/0.55）直接委托给线上的 {@link HybridRanker#merge}，保证脚本与线上逐字节一致；
-   * 传了别的权重才走 {@link #mergeWithWeights}——那里的公式与线上同构，只是把写死的常量变成参数，
-   * 用于扫参。线上默认权重仍然写在 {@code HybridRanker} 里，P1 才会把它做成配置。
+   * 混合排序入口：完全委托线上 {@link HybridRanker#merge}（含加权与 RRF 两种融合），
+   * 脚本只负责取数与算指标，不复制打分逻辑。
    */
   static List<Chunk> merge(
       List<Chunk> lexical, List<HybridRanker.VectorCandidate<Chunk>> vectors,
       float[] queryVector, Options options) {
-    // 权重、融合模式都委托线上 HybridRanker：脚本只负责取数与算指标，不复制打分逻辑。
-    // 这样默认加权与 RRF 两条路径的排序与线上逐字节一致。
-    HybridRanker.Weights weights = isDefaultWeights(options)
-        ? HybridRanker.Weights.DEFAULT
-        : new HybridRanker.Weights(
-            options.lexicalWeight(), options.vectorWeight(), VECTOR_FLOOR_RATIO);
+    HybridRanker.Weights weights = new HybridRanker.Weights(
+        options.lexicalWeight(), options.vectorWeight(), HybridRanker.Weights.DEFAULT.floor());
     HybridRanker.Fusion fusion = "rrf".equalsIgnoreCase(options.fusion())
         ? HybridRanker.Fusion.RRF : HybridRanker.Fusion.WEIGHTED;
     return HybridRanker.merge(lexical, vectors, queryVector, options.top(), Chunk::id,
         weights, fusion, options.rrfK());
-  }
-
-  static boolean isDefaultWeights(Options options) {
-    return Math.abs(options.lexicalWeight() - 0.45) < 1e-9
-        && Math.abs(options.vectorWeight() - 0.55) < 1e-9;
-  }
-
-  /** 线上 HybridRanker 的纯向量下限比例，扫参时保持一致，避免与线上语义分叉。 */
-  static final double VECTOR_FLOOR_RATIO = 0.75;
-
-  /**
-   * 与 {@link HybridRanker#merge} 同构的权重可调版本：词法分按序线性衰减、向量分按本次最高分归一化、
-   * 纯向量候选要求相似度达到最高分的 {@code floor} 才允许进入。
-   */
-  static List<Chunk> mergeWithWeights(
-      List<Chunk> lexical, List<HybridRanker.VectorCandidate<Chunk>> vectors, float[] query,
-      int limit, double lexicalWeight, double vectorWeight, double floor) {
-    if (lexical.isEmpty() && vectors.isEmpty()) {
-      return List.of();
-    }
-    Map<UUID, Double> lexicalScore = new LinkedHashMap<>();
-    for (int index = 0; index < lexical.size(); index++) {
-      lexicalScore.put(lexical.get(index).id(),
-          lexical.size() == 1 ? 1 : 1 - (double) index / (lexical.size() - 1));
-    }
-    Map<UUID, Double> cosine = new LinkedHashMap<>();
-    double best = 0;
-    for (HybridRanker.VectorCandidate<Chunk> vector : vectors) {
-      double similarity = EmbeddingClient.cosine(query, vector.embedding());
-      cosine.put(vector.candidate().id(), similarity);
-      best = Math.max(best, similarity);
-    }
-    Map<UUID, Chunk> ordered = new LinkedHashMap<>();
-    Map<UUID, Double> score = new LinkedHashMap<>();
-    for (Chunk chunk : lexical) {
-      double lexicalPart = lexicalScore.getOrDefault(chunk.id(), 0.0);
-      double vectorPart = best > 0 ? Math.max(0, cosine.getOrDefault(chunk.id(), 0.0)) / best : 0;
-      ordered.put(chunk.id(), chunk);
-      score.put(chunk.id(), lexicalWeight * lexicalPart + vectorWeight * vectorPart);
-    }
-    for (HybridRanker.VectorCandidate<Chunk> vector : vectors) {
-      UUID key = vector.candidate().id();
-      if (ordered.containsKey(key)) {
-        continue;
-      }
-      double similarity = best > 0 ? Math.max(0, cosine.getOrDefault(key, 0.0)) / best : 0;
-      if (similarity < floor) {
-        continue;
-      }
-      ordered.put(key, vector.candidate());
-      score.put(key, vectorWeight * similarity);
-    }
-    return ordered.values().stream()
-        .sorted(Comparator.comparingDouble((Chunk chunk) -> -score.get(chunk.id())))
-        .limit(limit)
-        .toList();
   }
 
   /** 与线上 diversify 一致：单份文档最多 perDocument 块，保持原顺序。 */
@@ -657,10 +594,6 @@ public final class RetrievalEval {
     System.out.printf("范围=%s  默认空间块数=%d  题数=%d  候选=%d  融合=%s  权重=%.2f/%.2f%n",
         scope, chunks.size(), cases.size(), options.top(), options.fusion(),
         options.lexicalWeight(), options.vectorWeight());
-    if (!isDefaultWeights(options)) {
-      System.out.printf("注意：权重 %.2f/%.2f 由脚本内同构实现计算（线上仍是写死的 0.45/0.55，P1 才配置化）%n",
-          options.lexicalWeight(), options.vectorWeight());
-    }
     if (options.lexicalOnly()) {
       System.out.println("已指定 --lexical-only：只跑纯词法基线，不接触嵌入服务");
     } else if (!embeddingAvailable) {
@@ -691,7 +624,6 @@ public final class RetrievalEval {
     params.put("vectorTop", options.vectorTop());
     params.put("lexicalWeight", options.lexicalWeight());
     params.put("vectorWeight", options.vectorWeight());
-    params.put("weightsImpl", "hybrid-ranker");
     params.put("fusion", options.fusion());
     params.put("rrfK", options.rrfK());
     params.put("split", options.split());

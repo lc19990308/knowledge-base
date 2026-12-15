@@ -18,5 +18,12 @@ public interface AnswerModel {
     }
   }
 
-  Rendered answer(String question, String template, List<EvidenceSource> evidence);
+  /**
+   * 同步回答入口：只有本地替身直接实现；真实网关适配器由 AnswerService 按配置调用 {@code ask}。
+   *
+   * <p>放在接口上做默认实现，避免每个网关适配器各写一份相同的抛错。
+   */
+  default Rendered answer(String question, String template, List<EvidenceSource> evidence) {
+    throw new UnsupportedOperationException("由 AnswerService 按配置调用 ask");
+  }
 }
